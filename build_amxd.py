@@ -95,7 +95,10 @@ for k_, key in enumerate(keys):
 
 # ---------------------------------------------------------------- editor (right side)
 X = SWX + 66 + 10
-menu = ui("umenu", 900, 400, [X, 2, 150, 20], 3, ["int", "", ""], items=["E1", "Enc", "1"])
+menu = ui("umenu", 900, 400, [X, 2, 108, 20], 3, ["int", "", ""], items=["E1", "Enc", "1"])
+comment("ID", 900, 470, [X + 110, 4, 16, 16])
+nid_ = ui("number", 900, 500, [X + 126, 2, 28, 20], 2, ["", "bang"], minimum=0, maximum=127, format=1)   # hex
+pid = obj("prepend devid", 900, 530); line(nid_,0,pid); line(pid,0,js)
 psel = obj("prepend select", 900, 430); line(menu, 0, psel); line(psel, 0, js)
 
 def button(label, px, pw, message, x):
@@ -104,9 +107,21 @@ def button(label, px, pw, message, x):
     rb = obj("route bang", x, 430, nout=2); i_ = obj("i", x, 455); sel = obj("sel 1", x, 480, nout=2)
     line(b,0,rb); line(rb,1,i_); line(i_,0,sel)
     m = msg(message, x, 510); line(rb,0,m); line(sel,0,m); line(m,0,js)
-button("Learn", X + 156, 52, "learn", 1060)
-button("Send", X + 212, 52, "sendsel", 1200)
-button("Snap", X + 268, 62, "snap", 1340)
+button("Learn", X + 158, 44, "learn", 1060)
+button("Send", X + 204, 38, "sendsel", 1200)
+button("Snap", X + 244, 38, "snap", 1340)
+
+# On Play: send the mix each time Live starts playing from the start (live.observer is_playing + current_song_time)
+onp = ui("live.text", 1480, 400, [X + 284, 2, 46, 20], 2, ["", "float"], text="On Play", texton="On Play", mode=1,
+         fontsize=9.0, **param("Snap On Play"))
+pas = obj("prepend autosnap", 1480, 430); line(onp,0,pas); line(pas,0,js)
+mpath = msg("path live_set", 1620, 400); lpath = obj("live.path", 1620, 430, nout=3)
+lobs = obj("live.observer @property is_playing", 1620, 470, nin=2, nout=2)
+lobj = obj("live.object", 1800, 470, nin=2, nout=1)
+pplay = obj("prepend playing", 1620, 500); rst = obj("route current_song_time", 1800, 500, nout=2)
+pst = obj("prepend songtime", 1800, 530); gst = msg("get current_song_time", 1800, 440)
+line(td,0,mpath); line(mpath,0,lpath); line(lpath,0,lobs,1); line(lpath,0,lobj,1)
+line(lobs,0,pplay); line(pplay,0,js); line(gst,0,lobj); line(lobj,0,rst); line(rst,0,pst); line(pst,0,js)
 
 comment("Name", 900, 560, [X, 27, 32, 16])
 nte = ui("textedit", 900, 590, [X + 32, 25, 86, 20], 4, ["", "int", "", ""], outputmode=1, lines=1)
@@ -126,7 +141,7 @@ comment("Message for this control - SysEx, CC, program... (Enter to apply):", 13
 tte = ui("textedit", 1340, 590, [X, 64, 330, 36], 4, ["", "int", "", ""], outputmode=1, fontsize=11.0)
 rtt = obj("route text", 1340, 620, nout=2); pt_ = obj("prepend tpl", 1340, 650)
 line(tte,0,rtt); line(rtt,0,pt_); line(pt_,0,js)
-comment("xx value | vh vl 14-bit | nh nl nibbles | ChckSm Roland checksum | also B0 07 xx (CC), C0 xx (program); Ch 0 = as typed",
+comment("xx value | vh vl 14-bit | nh nl nibbles | ChckSm Roland checksum | ID = the ID box | B0 07 xx (CC), C0 xx (program); Ch 0 = as typed",
         1500, 560, [X, 101, 330, 27], fontsize=9.0)
 
 st = comment("MIDI Mixer", 900, 700, [X, 127, 330, 18], fontface=1, fontsize=10.5)
@@ -141,12 +156,12 @@ rate = ui("live.numbox", 1300, 730, [X + 268, 148, 42, 18], 2, ["", "float"],
 prt = obj("prepend setrate", 1300, 760); line(rate,0,prt); line(prt,0,js)
 
 # js outlet 0: UI router
-r = obj("route status tpltext nametext menu min max last store ch", 900, 800, nout=10)
+r = obj("route status tpltext nametext menu min max last store ch id gettime", 900, 800, nout=12)
 line(js, 0, r)
 p1 = obj("prepend set", 900, 830); line(r,0,p1); line(p1,0,st)
 line(r,1,tte); line(r,2,nte); line(r,3,menu); line(r,4,nmin); line(r,5,nmax)
 p6 = obj("prepend set", 1100, 830); line(r,6,p6); line(p6,0,last)
-line(r,7,pt); line(r,8,nch)
+line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst)
 
 DEVW = X + 336
 patcher = {"patcher": {"fileversion": 1,

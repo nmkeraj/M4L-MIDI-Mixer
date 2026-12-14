@@ -1,4 +1,4 @@
-# SysEx MIDI Mixer 1.1.0 (Max for Live)
+# SysEx MIDI Mixer 1.2.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the old Atari Cubase MIDI Mixer: SysEx, CCs, program changes and NRPNs.
 Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmkeraj/M4L-Ableton-SysEx`), with the same "thin patch + js engine + build script" structure.
@@ -23,6 +23,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 |---|---|
 | Menu (top right) | Picks the control to edit: E1–E8 are encoders, F1–F8 are faders, S1–S8 are switches |
 | Name | Label shown above the control (on a switch: its button text) |
+| ID | Device ID for the whole device, in hex (default 10, Roland's default). Wherever a message has `ID`, this value is sent, so if you change the synth's device ID you only change this box. Learn puts `ID` into Roland messages by itself |
 | Ch | MIDI channel 1–16 for CC, program and other channel messages: it replaces the channel of every status byte (`B0` on Ch 3 is sent as `B2`). 0 = send the status bytes as typed. No effect on SysEx |
 | From / To | The range the control works in: From = value at the bottom (encoder fully left), To = value at the top. Any range: 0–100, 0–127, -99–99 (Korg) … Set To lower than From to reverse it (127–0). Each control has its own range, saved with the set. The device warns if the range doesn't fit the value format (e.g. over 127 with `xx`) |
 | Message box | SysEx, CC, program change… Type it and press **Enter** |
@@ -30,6 +31,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s). Works with SysEx and with CC, program change, aftertouch and pitch bend (notes are ignored) |
 | Send | Sends the selected control's current value |
 | Snap | Sends every control (one-shot buttons excepted), one message every *Rate* ms, to recall the whole mix on the synth. Press again to stop |
+| On Play | When on, the mix is sent (as with Snap) each time Live starts playing from the start of the song (song position under half a beat). Starting in the middle of the song sends nothing. It does what the Cubase manual suggests by placing setup SysEx in a count-in before the song. Saved with the set |
 | MIDI In | On (default): notes and CCs pass through, and incoming SysEx and CCs drive Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
 | Rate ms | Minimum time between messages while a control moves (default 20). Raise it if an old synth chokes; the Cubase manual advice was 20–40 ms between SysEx messages |
 
@@ -43,6 +45,7 @@ Separate tokens with spaces. Case doesn't matter.
 | `xx` (or `vv`) | Value, 7 bit |
 | `vh vl` | 14-bit value: high 7 bits, low 7 bits. Write `vl vh` for synths that send the LSB first |
 | `nh nl` | Value as two nibbles |
+| `ID` (or `dev`, `devid`) | The value of the ID box. Not `dd`: DD is a real hex byte |
 | `ChckSm` (or `ck`, `cs`, `chk`, `checksum`, `sum`) | Roland checksum, worked out automatically. Sums from byte 5 (after `F0 41 dev model 12`), or from a `[` marker if one is present. SysEx only |
 
 Negative values are sent as two's complement in the given width.
@@ -53,7 +56,7 @@ Example: `F0 41 10 16 12 04 00 00 25 xx ChckSm F7` with From 0 and To 127. With 
 Examples (check the addresses in your synth's manual). The Matrix 1000 and General MIDI ones are from the Sound On Sound "Cubase MIDI Mixer" articles (Oct/Nov 1992):
 
 ```
-Roland D-110 (DT1):     F0 41 10 16 12 aa aa aa xx ChckSm F7  from 0   to 100
+Roland D-110 (DT1):     F0 41 ID 16 12 aa aa aa xx ChckSm F7  from 0   to 100   (ID box = 10)
 Korg 03R/W style:       F0 42 30 mm 41 pp pp vl vh F7         from -99 to 99
 Yamaha DX/TX style:     F0 43 10 pp pp vv F7
 Matrix 1000 VCF freq:   F0 10 06 06 15 xx F7                  from 0   to 127
@@ -71,7 +74,7 @@ Running status is allowed (`B0 64 02 65 00 …` is sent as `B0 64 02 B0 65 00 �
 
 The 24 controls are Live parameters named **Enc 1–8**, **Fader 1–8** and **Switch 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into the From–To range and shows the real value under the control.
 
-Moving the controls when the set loads sends nothing. Press **Snap** to send the whole mix to the synth.
+Moving the controls when the set loads sends nothing. Press **Snap** to send the whole mix to the synth, or turn on **On Play** to send it each time the song plays from the start.
 
 ## Files
 
@@ -86,4 +89,6 @@ The js engine was tested outside Max (message filling, Roland checksum, 14-bit s
 - Settings come back after you save and reopen the Live set. They are stored by a hidden `[pattr]` blob parameter.
 - SysEx reaches the synth from `[midiout]`. Sending SysEx from a Live track was still untested in SysEx Dump Send.
 - The textedit boxes send their text when you press Enter (`outputmode` 1, as one symbol).
+- On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`.
+- The ID box shows and takes hex (number box `format` Hex).
 - The switches change between toggle and button when From = To (the device sends `mode 0/1` to the `live.text`), and show the name you type.

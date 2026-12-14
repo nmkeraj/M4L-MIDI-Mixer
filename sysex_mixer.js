@@ -1,4 +1,4 @@
-// sysex_mixer.js  -  v1.1.0 for SysEx_MIDI_Mixer.amxd
+// sysex_mixer.js  -  v1.2.0 for SysEx_MIDI_Mixer.amxd
 // A MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
 // 8 encoders + 8 faders + 8 switches. Each control has its own message (SysEx, CC, program change,
 // NRPN...); when the control moves (by hand or by Live automation) the message is filled with the
@@ -14,6 +14,8 @@
 //   ck            Roland checksum (also ChckSm, cs, chk, checksum, sum ...). Sums the bytes after the "[" marker, or from byte 5 if there is
 //                 no marker (F0 41 dev model 12 [address data] ck F7)
 //   [             marks where the checksum starts (not a byte)
+//   ID            the device ID set in the "ID" box (one setting for the whole device), e.g. F0 41 ID 16 12 ...
+//                 ("dd" can't be used: DD is a real hex byte)
 // Example, Roland D-110 part 1 level:  F0 41 10 16 12 03 00 0B vv ck F7
 //
 // Messages that are not SysEx start with a channel status byte (80-EF):
@@ -27,8 +29,9 @@
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader/switch),
 //      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, chan <0-16>, learn, sendsel, snap,
-//      setrate <ms>, midiin 0/1, restore <state> (pattr)
-// Out: 0 -> [route status tpltext nametext menu min max last store ch] (UI)
+//      setrate <ms>, midiin 0/1, devid <0-127>, autosnap 0/1, playing 0/1, songtime <beats>,
+//      restore <state> (pattr)
+// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime] (UI, live.object)
 //      1 -> [route n0..n15 v0..v15 t16..t23] (strip name/value labels, switch text and mode)
 //      2 -> [midiout]
 //      3 -> [route 0..23] (move a control, e.g. when the synth sends a matching message)
@@ -37,7 +40,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v1.1.0";
+var VERSION = "v1.2.0";
 var N = 24;                                     // 0-7 encoders, 8-15 faders, 16-23 switches
 
 var ctrls = [];                                 // {name, tpl, min, max, ch}
@@ -47,6 +50,8 @@ var sel = 0;
 var ready = false;
 var rate = 20;                                  // ms between bursts while a control moves
 var lastStore = "";
+var devId = 0x10;                               // the ID token: Roland default 10h (device 17)
+var autoSnap = false;                           // send the mix (Snap) when Live starts playing from the start
 
 var pending = {}, pendingOrder = [], flushArmed = false, lastFlush = 0;
 var flushTask = new Task(flush, this);
@@ -89,7 +94,8 @@ function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
 // ch 1-16 replaces the channel of every status byte (80-EF)
 var VARS = { vv: "vv", xx: "vv", vh: "vh", vl: "vl", nh: "nh", nl: "nl",
     ck: "ck", cs: "ck", chk: "ck", chks: "ck", chksm: "ck", chcksm: "ck", chksum: "ck", chcksum: "ck",
-    cksm: "ck", cksum: "ck", sum: "ck", checksum: "ck" };   // other spellings are kept as typed
+    cksm: "ck", cksum: "ck", sum: "ck", checksum: "ck",
+    id: "id", dev: "id", devid: "id" };                      // other spellings are kept as typed
 
 function parseTpl(s, ch) {
     var raw = String(s).replace(/,/g, " ").replace(/\[/g, " [ ").split(/\s+/), toks = [], disp = [], ckStart = -1, i, t, v;
@@ -98,7 +104,7 @@ function parseTpl(s, ch) {
         if (t === "") continue;
         if (t === "[") { ckStart = toks.length; disp.push("["); continue; }
         if (VARS[t]) { toks.push({ t: VARS[t], s: raw[i] }); disp.push(raw[i]); continue; }
-        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm" };
+        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm/ID" };
         v = parseInt(t, 16);
         toks.push({ b: v }); disp.push(hx(v));
     }
@@ -142,6 +148,7 @@ function build(p, v) {                          // fill a parsed template with v
         if (t.b !== undefined) { m.push(t.b); continue; }
         switch (t.t) {
             case "vv": m.push(u7); break;
+            case "id": m.push(devId); break;
             case "vh": m.push((u14 >> 7) & 0x7F); break;
             case "vl": m.push(u14 & 0x7F); break;
             case "nh": m.push((u8 >> 4) & 0x0F); break;
@@ -165,6 +172,7 @@ function decode(p, m, c) {
         if (t.b !== undefined) { if (m[i] !== t.b) return null; continue; }
         switch (t.t) {
             case "vv": v7 = m[i]; hasV = true; break;
+            case "id": if (m[i] !== devId) return null; break;
             case "vh": h = m[i]; has14 = true; break;
             case "vl": l = m[i]; has14 = true; break;
             case "nh": nh = m[i]; hasN = true; break;
@@ -222,6 +230,7 @@ function showSel() {
 }
 
 function showAll() {
+    outlet(0, ["id", "set", devId]);
     for (var i = 0; i < N; i++) showStrip(i);
     showMenu();
     showSel();
@@ -229,7 +238,7 @@ function showAll() {
 
 // ------------------------------------------------------------------ state (stored in the Live set by [pattr])
 function store() {
-    var s = encodeURIComponent(JSON.stringify({ v: 1, sel: sel, c: ctrls }));
+    var s = encodeURIComponent(JSON.stringify({ v: 1, sel: sel, id: devId, c: ctrls }));
     if (s === lastStore) return;
     lastStore = s;
     outlet(0, ["store", s]);
@@ -253,6 +262,7 @@ function restore() {
         lastSent[i] = null;
     }
     sel = clip(o.sel | 0, 0, N - 1);
+    if (typeof o.id === "number") devId = clip(o.id | 0, 0, 127);
     showAll();
 }
 
@@ -383,6 +393,27 @@ function setRange(a, b) {
     status(tag(sel) + " range " + a + " to " + b + (b < a ? " (reversed)" : "") + warn);
 }
 
+function devid(v) {                            // the ID token, for every control
+    devId = clip(Math.round(v), 0, 127);
+    for (var i = 0; i < N; i++) lastSent[i] = null;
+    outlet(0, ["id", "set", devId]);
+    store();
+    if (ready) status("Device ID " + hx(devId) + "h - used where a message has ID");
+}
+
+function autosnap(v) {
+    autoSnap = !!v;
+    if (ready) status(autoSnap ? "On Play: the mix is sent each time Live plays from the start" : "On Play off");
+}
+
+function playing(v) {                           // Live's transport (live.observer is_playing)
+    if (+v && autoSnap && ready) outlet(0, ["gettime", "bang"]);    // ask live.object for current_song_time
+}
+
+function songtime(t) {                          // where playback started, in beats
+    if (+t < 0.5) startSnap("Play from the start: ");
+}
+
 function chan(v) {                             // 0 = status bytes as typed, 1-16 = this channel
     var c = ctrls[sel];
     c.ch = clip(Math.round(v), 0, 16);
@@ -399,11 +430,16 @@ function sendsel() {
 
 function snap() {                               // send every control, one message every "rate" ms
     if (snapping) { snapping = false; snapTask.cancel(); status("Snapshot stopped"); return; }
+    startSnap("");
+}
+
+function startSnap(why) {
+    snapping = false; snapTask.cancel();
     snapList = [];
     for (var i = 0; i < N; i++) if (ctrls[i].tpl && !oneShot(i)) snapList.push(i);     // buttons are actions, not settings
     if (snapList.length === 0) { status("No control has a message yet"); return; }
     snapping = true;
-    status("Snapshot: sending " + snapList.length + " controls...");
+    status(why + "Snapshot: sending " + snapList.length + " controls...");
     snapStep();
 }
 
@@ -544,6 +580,7 @@ function finishLearn() {
     var toks = [], warn = "";
     for (j = 0; j < L; j++) toks.push(hx(last[j]));
     if (ck >= 0) toks[ck] = "ChckSm";
+    if (sysex && g[0][1] === 0x41 && last[2] === devId && pos.indexOf(2) < 0) toks[2] = "ID";   // Roland device ID
     if (pos.length === 1) toks[pos[0]] = "xx";
     else {
         var a = pos[0], b = pos[1], lo, hi, small = true;
