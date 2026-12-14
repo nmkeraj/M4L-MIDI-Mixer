@@ -137,7 +137,7 @@ comment("To", 1200, 560, [X + 252, 27, 18, 16])
 nmax = ui("number", 1200, 590, [X + 270, 25, 60, 20], 2, ["", "bang"])
 pmax = obj("prepend max", 1200, 620); line(nmax,0,pmax); line(pmax,0,js)
 
-comment("Message for this control - SysEx, CC, program... (Enter to apply):", 1340, 560, [X, 48, 330, 16])
+comment("Message (SysEx, CC, program...) - Enter to apply:", 1340, 560, [X, 48, 330, 16])
 tte = ui("textedit", 1340, 590, [X, 64, 330, 36], 4, ["", "int", "", ""], outputmode=1, fontsize=11.0)
 rtt = obj("route text", 1340, 620, nout=2); pt_ = obj("prepend tpl", 1340, 650)
 line(tte,0,rtt); line(rtt,0,pt_); line(pt_,0,js)

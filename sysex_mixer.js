@@ -87,6 +87,10 @@ function head(m, n) {
     for (i = 0; i < m.length && i < n; i++) out.push(hx(m[i]));
     return out.join(" ") + (m.length > n ? " ..." : "");
 }
+function brief(m) {                             // fits the one-line monitor: start .. end (value and checksum are near the end)
+    if (m.length <= 10) return head(m, 10);
+    return head(m.slice(0, 3), 3) + " .. " + head(m.slice(m.length - 5), 5);
+}
 function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
 // ------------------------------------------------------------------ templates
@@ -329,7 +333,7 @@ function sendCtrl(i, force) {
     var m = build(pr, v), j;
     for (j = 0; j < m.length; j++) outlet(2, m[j]);
     lastSent[i] = v;
-    if (i === sel) ui("last", "Out " + tag(i) + " = " + v + ":  " + head(m, 14));
+    if (i === sel) ui("last", "Out " + tag(i) + "=" + v + ": " + brief(m));
     return true;
 }
 
@@ -476,7 +480,7 @@ function rx(b) {                                // [midiin]: notes/CCs pass thro
 function gotShort(m) {                          // a complete channel message from the synth / keyboard
     var type = m[0] & 0xF0;
     if (learning) { if (type >= 0xB0) learnAdd(m); return; }   // CC, program, aftertouch, pitch bend (not notes)
-    if (follow(m)) ui("last", "In: " + head(m, 14));
+    if (follow(m)) ui("last", "In: " + brief(m));
 }
 
 function feed(b) {
@@ -490,14 +494,14 @@ function feed(b) {
 function learnAdd(m) {
     learnMsgs.push(m);
     if (learnMsgs.length > 400) learnMsgs.shift();
-    ui("last", "Learn: " + learnMsgs.length + " msgs  " + head(m, 12));
+    ui("last", "Learn " + learnMsgs.length + ": " + brief(m));
     learnTask.cancel();
     learnTask.schedule(2000);
 }
 
 function gotMsg(m) {
     if (learning) { learnAdd(m); return; }
-    ui("last", "In: " + head(m, 14) + " (" + m.length + ")");
+    ui("last", "In " + m.length + "b: " + brief(m));
     follow(m);
 }
 
@@ -626,7 +630,7 @@ function finishLearn() {
     lastSent[sel] = null;
     showSel(); showStrip(sel); store();
     status("LEARNED " + tag(sel) + " from " + g.length + " msgs, range " + c.min + " to " + c.max + (signed ? " (signed)" : "") + warn);
-    ui("last", c.tpl);
+    ui("last", "-");
 }
 
 // ------------------------------------------------------------------ misc
