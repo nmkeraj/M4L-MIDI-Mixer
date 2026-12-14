@@ -1,4 +1,4 @@
-// sysex_mixer.js  -  v1.2.0 for SysEx_MIDI_Mixer.amxd
+// sysex_mixer.js  -  v1.3.0 for SysEx_MIDI_Mixer.amxd
 // A MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
 // 8 encoders + 8 faders + 8 switches. Each control has its own message (SysEx, CC, program change,
 // NRPN...); when the control moves (by hand or by Live automation) the message is filled with the
@@ -24,15 +24,19 @@
 //   B0 64 02 65 00 26 00 06 xx    RPN coarse tune; running status is allowed (sent as full messages)
 // Ch 1-16 on a control replaces the channel of every status byte; Ch 0 sends them as typed.
 //
+// Presets: 8 slots. Store, then a slot = keep every control's value there; a slot = recall it
+//          (controls move, the mix is sent one message every "rate" ms). One-shot buttons are not stored.
+//
 // Switches: From and To different = toggle (off sends From, on sends To).
 //           From = To = one-shot button that sends that value on every press.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader/switch),
 //      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, chan <0-16>, learn, sendsel, snap,
 //      setrate <ms>, midiin 0/1, devid <0-127>, autosnap 0/1, playing 0/1, songtime <beats>,
+//      slot <0-7> <value>, storemode 0/1,
 //      restore <state> (pattr)
-// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime] (UI, live.object)
-//      1 -> [route n0..n15 v0..v15 t16..t23] (strip name/value labels, switch text and mode)
+// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime storebtn] (UI, live.object)
+//      1 -> [route n0..n15 v0..v15 t16..t23 s0..s7] (labels, switch text/mode, preset slot text/light)
 //      2 -> [midiout]
 //      3 -> [route 0..23] (move a control, e.g. when the synth sends a matching message)
 
@@ -40,7 +44,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v1.2.0";
+var VERSION = "v1.3.0";
 var N = 24;                                     // 0-7 encoders, 8-15 faders, 16-23 switches
 
 var ctrls = [];                                 // {name, tpl, min, max, ch}
@@ -52,11 +56,14 @@ var rate = 20;                                  // ms between bursts while a con
 var lastStore = "";
 var devId = 0x10;                               // the ID token: Roland default 10h (device 17)
 var autoSnap = false;                           // send the mix (Snap) when Live starts playing from the start
+var NP = 8, presets = [], activeSlot = -1;      // presets[k] = [value per control] or null
+var storeMode = false;                          // Store pressed: the next slot click stores
+for (var p0 = 0; p0 < NP; p0++) presets.push(null);
 
 var pending = {}, pendingOrder = [], flushArmed = false, lastFlush = 0;
 var flushTask = new Task(flush, this);
 
-var snapList = [], snapping = false;
+var snapList = [], snapping = false, snapDone = "Snapshot sent";
 var snapTask = new Task(snapStep, this);
 
 var learning = false, learnMsgs = [];
@@ -233,7 +240,17 @@ function showSel() {
     outlet(0, ["menu", "set", sel]);
 }
 
+function showSlots() {
+    for (var k = 0; k < NP; k++) {
+        var t = String(k + 1) + (presets[k] ? " *" : "");
+        outlet(1, ["s" + k, "text", t]);
+        outlet(1, ["s" + k, "texton", t]);
+        outlet(1, ["s" + k, "set", k === activeSlot ? 1 : 0]);
+    }
+}
+
 function showAll() {
+    showSlots();
     outlet(0, ["id", "set", devId]);
     for (var i = 0; i < N; i++) showStrip(i);
     showMenu();
@@ -242,7 +259,7 @@ function showAll() {
 
 // ------------------------------------------------------------------ state (stored in the Live set by [pattr])
 function store() {
-    var s = encodeURIComponent(JSON.stringify({ v: 1, sel: sel, id: devId, c: ctrls }));
+    var s = encodeURIComponent(JSON.stringify({ v: 1, sel: sel, id: devId, c: ctrls, p: presets, a: activeSlot }));
     if (s === lastStore) return;
     lastStore = s;
     outlet(0, ["store", s]);
@@ -267,6 +284,8 @@ function restore() {
     }
     sel = clip(o.sel | 0, 0, N - 1);
     if (typeof o.id === "number") devId = clip(o.id | 0, 0, 127);
+    if (o.p && o.p.length) for (var k = 0; k < NP; k++) presets[k] = o.p[k] && o.p[k].length ? o.p[k] : null;
+    if (typeof o.a === "number") activeSlot = clip(o.a | 0, -1, NP - 1);
     showAll();
 }
 
@@ -434,7 +453,7 @@ function sendsel() {
 
 function snap() {                               // send every control, one message every "rate" ms
     if (snapping) { snapping = false; snapTask.cancel(); status("Snapshot stopped"); return; }
-    startSnap("");
+    startSnap("Snapshot: ");
 }
 
 function startSnap(why) {
@@ -443,7 +462,8 @@ function startSnap(why) {
     for (var i = 0; i < N; i++) if (ctrls[i].tpl && !oneShot(i)) snapList.push(i);     // buttons are actions, not settings
     if (snapList.length === 0) { status("No control has a message yet"); return; }
     snapping = true;
-    status(why + "Snapshot: sending " + snapList.length + " controls...");
+    snapDone = why + "sent " + snapList.length + " controls";
+    status(why + "sending " + snapList.length + " controls...");
     snapStep();
 }
 
@@ -451,8 +471,52 @@ function snapStep() {
     if (!snapping) return;
     var i = snapList.shift();
     sendCtrl(i, true);
-    if (snapList.length === 0) { snapping = false; status("Snapshot sent"); return; }
+    if (snapList.length === 0) { snapping = false; status(snapDone); return; }
     snapTask.schedule(Math.max(rate, 10));
+}
+
+// ------------------------------------------------------------------ presets
+function storemode(v) {
+    storeMode = !!(+v);
+    if (storeMode) status("STORE: click a slot 1-8 to keep the current values there (Store again cancels)");
+    else if (ready) status("Store cancelled");
+}
+
+function slot(k, v) {                           // a slot button was clicked (or automated)
+    k = k | 0;
+    if (k < 0 || k >= NP || !ready) return;
+    if (storeMode) storeSlot(k); else recallSlot(k);
+}
+
+function storeSlot(k) {
+    var vals = [], i;
+    for (i = 0; i < N; i++) vals.push(oneShot(i) ? null : valueOf(i));
+    presets[k] = vals;
+    activeSlot = k;
+    storeMode = false;
+    outlet(0, ["storebtn", "set", 0]);
+    showSlots(); store();
+    status("Preset " + (k + 1) + " stored");
+}
+
+function recallSlot(k) {
+    if (!presets[k]) {
+        showSlots();
+        status("Preset " + (k + 1) + " is empty - press Store, then " + (k + 1));
+        return;
+    }
+    var vals = presets[k], i;
+    for (i = 0; i < N; i++) {
+        if (oneShot(i) || vals[i] === null || vals[i] === undefined) continue;
+        xs[i] = posOf(i, vals[i]);
+        if (isSwitch(i)) xs[i] = xs[i] >= 0.5 ? 1 : 0;
+        lastSent[i] = valueOf(i);               // the control's own output must not send: the paced send below does
+        if (!isSwitch(i)) outlet(1, ["v" + i, ctrls[i].tpl ? valueOf(i) : "-"]);
+        outlet(3, [i, xs[i]]);                  // move the control (Live records it when automation is armed)
+    }
+    activeSlot = k;
+    showSlots(); store();
+    startSnap("Preset " + (k + 1) + ": ");
 }
 
 // ------------------------------------------------------------------ incoming MIDI

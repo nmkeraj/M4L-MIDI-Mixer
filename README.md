@@ -1,4 +1,4 @@
-# SysEx MIDI Mixer 1.2.0 (Max for Live)
+# SysEx MIDI Mixer 1.3.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the old Atari Cubase MIDI Mixer: SysEx, CCs, program changes and NRPNs.
 Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmkeraj/M4L-Ableton-SysEx`), with the same "thin patch + js engine + build script" structure.
@@ -7,6 +7,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 - When a control moves, by hand or from **Live automation**, the message is filled with the value and sent to the synth.
 - **Messages:** SysEx (`F0 … F7`) or channel messages: CC `B0 07 xx`, program change `C0 xx`, RPN/NRPN strings (running status allowed).
 - **Switches** work like the Cubase ones: From ≠ To is a toggle (off sends From, on sends To); From = To is a one-shot button.
+- **8 preset slots** (like Cubase snapshots): store the values of every control, recall them with one click.
 - **Learn:** move a knob on the synth (SysEx or CC) and the device works out the message, value byte(s), checksum and range by itself.
 - **Follow:** when the synth sends a message that matches a control, the control moves with it. With automation arm on, Live records it.
 - Settings are saved in the Live set. Notes and CCs pass through. Incoming SysEx is never echoed back.
@@ -31,6 +32,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s). Works with SysEx and with CC, program change, aftertouch and pitch bend (notes are ignored) |
 | Send | Sends the selected control's current value |
 | Snap | Sends every control (one-shot buttons excepted), one message every *Rate* ms, to recall the whole mix on the synth. Press again to stop |
+| Store, 1–8 | Preset slots. **Store**, then a slot, keeps every control's current value there (a stored slot shows `*`). Clicking a slot recalls it: the controls move, and the mix is sent one message every *Rate* ms. The last recalled slot stays lit. One-shot buttons are not stored. Presets are saved with the Live set; the slots are Live parameters, so a recall can be automated |
 | On Play | When on, the mix is sent (as with Snap) each time Live starts playing from the start of the song (song position under half a beat). Starting in the middle of the song sends nothing. It does what the Cubase manual suggests by placing setup SysEx in a count-in before the song. Saved with the set |
 | MIDI In | On (default): notes and CCs pass through, and incoming SysEx and CCs drive Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
 | Rate ms | Minimum time between messages while a control moves (default 20). Raise it if an old synth chokes; the Cubase manual advice was 20–40 ms between SysEx messages |
@@ -72,7 +74,7 @@ Running status is allowed (`B0 64 02 65 00 …` is sent as `B0 64 02 B0 65 00 �
 
 ## Automation
 
-The 24 controls are Live parameters named **Enc 1–8**, **Fader 1–8** and **Switch 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into the From–To range and shows the real value under the control.
+The 24 controls are Live parameters named **Enc 1–8**, **Fader 1–8** and **Switch 1–8**. The preset slots are **Preset 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into the From–To range and shows the real value under the control.
 
 Moving the controls when the set loads sends nothing. Press **Snap** to send the whole mix to the synth, or turn on **On Play** to send it each time the song plays from the start.
 
@@ -89,6 +91,7 @@ The js engine was tested outside Max (message filling, Roland checksum, 14-bit s
 - Settings come back after you save and reopen the Live set. They are stored by a hidden `[pattr]` blob parameter.
 - SysEx reaches the synth from `[midiout]`. Sending SysEx from a Live track was still untested in SysEx Dump Send.
 - The textedit boxes send their text when you press Enter (`outputmode` 1, as one symbol).
+- Preset slots: a recall moves the controls without each one sending on its own, then sends the mix paced by Rate ms. Check that the synth gets each message once.
 - On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`.
 - The ID box shows and takes hex (number box `format` Hex).
 - The switches change between toggle and button when From = To (the device sends `mode 0/1` to the `live.text`), and show the name you type.

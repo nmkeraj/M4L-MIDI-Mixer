@@ -84,11 +84,14 @@ line(js, 3, rc)
 for ci in range(N): line(rc, ci, ctrl_ids[ci])
 
 # js outlet 1: strip labels
-keys = ["n%d" % i for i in range(16)] + ["v%d" % i for i in range(16)] + ["t%d" % i for i in range(16, N)]
+NP = 8                                        # preset slots
+keys = ["n%d" % i for i in range(16)] + ["v%d" % i for i in range(16)] + ["t%d" % i for i in range(16, N)] + ["s%d" % k for k in range(NP)]
+slot_out = {}
 rl = obj("route " + " ".join(keys), 20, 820, nout=len(keys)+1)
 line(js, 1, rl)
 for k_, key in enumerate(keys):
     ci = int(key[1:])
+    if key[0] == "s": slot_out[ci] = k_; continue                    # preset slots: connected below
     if key[0] == "t": line(rl, k_, ctrl_ids[ci]); continue          # "text ...", "texton ...", "mode 0/1"
     tgt = name_ids[ci] if key[0] == "n" else val_ids[ci]
     ps_ = obj("prepend set", 20 + k_ * 50, 850); line(rl, k_, ps_); line(ps_, 0, tgt)
@@ -156,14 +159,25 @@ rate = ui("live.numbox", 1300, 730, [X + 268, 148, 42, 18], 2, ["", "float"],
 prt = obj("prepend setrate", 1300, 760); line(rate,0,prt); line(prt,0,js)
 
 # js outlet 0: UI router
-r = obj("route status tpltext nametext menu min max last store ch id gettime", 900, 800, nout=12)
+# ---------------------------------------------------------------- presets: Store + 8 slots (a column on the right)
+PX = X + 338
+stb = ui("live.text", 1900, 400, [PX, 2, 44, 18], 2, ["", "float"], text="Store", texton="Store", mode=1, fontsize=9.0,
+         **param("Preset Store", parameter_invisible=2))
+pstm = obj("prepend storemode", 1900, 430); line(stb,0,pstm); line(pstm,0,js)
+for k in range(NP):
+    sb_ = ui("live.text", 1900 + k * 90, 480, [PX, 22 + k * 18, 44, 16], 2, ["", "float"],
+             text=str(k+1), texton=str(k+1), mode=1, fontsize=9.0, **param("Preset %d" % (k+1)))
+    psl = obj("prepend slot %d" % k, 1900 + k * 90, 510); line(sb_,0,psl); line(psl,0,js)
+    line(rl, slot_out[k], sb_)                                     # "text ...", "texton ...", "set 0/1"
+
+r = obj("route status tpltext nametext menu min max last store ch id gettime storebtn", 900, 800, nout=13)
 line(js, 0, r)
 p1 = obj("prepend set", 900, 830); line(r,0,p1); line(p1,0,st)
 line(r,1,tte); line(r,2,nte); line(r,3,menu); line(r,4,nmin); line(r,5,nmax)
 p6 = obj("prepend set", 1100, 830); line(r,6,p6); line(p6,0,last)
-line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst)
+line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst); line(r,11,stb)
 
-DEVW = X + 336
+DEVW = PX + 48
 patcher = {"patcher": {"fileversion": 1,
   "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
   "classnamespace": "box", "rect": [60.0, 100.0, 1600.0, 900.0], "openinpresentation": 1,
