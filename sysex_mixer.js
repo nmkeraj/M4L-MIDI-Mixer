@@ -1,4 +1,4 @@
-// sysex_mixer.js  -  v1.3.0 for SysEx_MIDI_Mixer.amxd
+// sysex_mixer.js  -  v1.4.0 for SysEx_MIDI_Mixer.amxd
 // A MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
 // 8 encoders + 8 faders + 8 switches. Each control has its own message (SysEx, CC, program change,
 // NRPN...); when the control moves (by hand or by Live automation) the message is filled with the
@@ -14,6 +14,9 @@
 //   ck            Roland checksum (also ChckSm, cs, chk, checksum, sum ...). Sums the bytes after the "[" marker, or from byte 5 if there is
 //                 no marker (F0 41 dev model 12 [address data] ck F7)
 //   [             marks where the checksum starts (not a byte)
+//   bit           bit-mask switch: every switch with the same message (and Ch) shares one byte; the value
+//                 sent is the On values (To) of the switches that are on, added together (OR).
+//                 E.g. D-110 partial mute, 4 switches: F0 41 10 16 12 04 00 0C bit ck F7, To = 1, 2, 4, 8
 //   ID            the device ID set in the "ID" box (one setting for the whole device), e.g. F0 41 ID 16 12 ...
 //                 ("dd" can't be used: DD is a real hex byte)
 // Example, Roland D-110 part 1 level:  F0 41 10 16 12 03 00 0B vv ck F7
@@ -29,13 +32,18 @@
 //
 // Switches: From and To different = toggle (off sends From, on sends To).
 //           From = To = one-shot button that sends that value on every press.
+//           With "bit" in the message: bit-mask switch (see above).
+//
+// Import: Import map reads an Atari Cubase MIDI Mixer map (.mix): its controls are spread over pages of
+//         8 encoders + 8 faders + 8 switches; the Page menu picks one. Each page keeps its own
+//         messages, values and presets.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader/switch),
 //      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, chan <0-16>, learn, sendsel, snap,
 //      setrate <ms>, midiin 0/1, devid <0-127>, autosnap 0/1, playing 0/1, songtime <beats>,
-//      slot <0-7> <value>, storemode 0/1,
+//      slot <0-7> <value>, storemode 0/1, loadmap <path>, page <n>,
 //      restore <state> (pattr)
-// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime storebtn] (UI, live.object)
+// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname]
 //      1 -> [route n0..n15 v0..v15 t16..t23 s0..s7] (labels, switch text/mode, preset slot text/light)
 //      2 -> [midiout]
 //      3 -> [route 0..23] (move a control, e.g. when the synth sends a matching message)
@@ -44,7 +52,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v1.3.0";
+var VERSION = "v1.4.0";
 var N = 24;                                     // 0-7 encoders, 8-15 faders, 16-23 switches
 
 var ctrls = [];                                 // {name, tpl, min, max, ch}
@@ -58,6 +66,7 @@ var devId = 0x10;                               // the ID token: Roland default 
 var autoSnap = false;                           // send the mix (Snap) when Live starts playing from the start
 var NP = 8, presets = [], activeSlot = -1;      // presets[k] = [value per control] or null
 var storeMode = false;                          // Store pressed: the next slot click stores
+var mapName = "", mapPages = [], curPage = -1;  // imported Cubase map: pages of {t, c, x, p, a}
 for (var p0 = 0; p0 < NP; p0++) presets.push(null);
 
 var pending = {}, pendingOrder = [], flushArmed = false, lastFlush = 0;
@@ -106,7 +115,7 @@ function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
 var VARS = { vv: "vv", xx: "vv", vh: "vh", vl: "vl", nh: "nh", nl: "nl",
     ck: "ck", cs: "ck", chk: "ck", chks: "ck", chksm: "ck", chcksm: "ck", chksum: "ck", chcksum: "ck",
     cksm: "ck", cksum: "ck", sum: "ck", checksum: "ck",
-    id: "id", dev: "id", devid: "id" };                      // other spellings are kept as typed
+    id: "id", dev: "id", devid: "id", bit: "bit", bits: "bit", mask: "bit" };                      // other spellings are kept as typed
 
 function parseTpl(s, ch) {
     var raw = String(s).replace(/,/g, " ").replace(/\[/g, " [ ").split(/\s+/), toks = [], disp = [], ckStart = -1, i, t, v;
@@ -115,7 +124,7 @@ function parseTpl(s, ch) {
         if (t === "") continue;
         if (t === "[") { ckStart = toks.length; disp.push("["); continue; }
         if (VARS[t]) { toks.push({ t: VARS[t], s: raw[i] }); disp.push(raw[i]); continue; }
-        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm/ID" };
+        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm/ID/bit" };
         v = parseInt(t, 16);
         toks.push({ b: v }); disp.push(hx(v));
     }
@@ -158,7 +167,7 @@ function build(p, v) {                          // fill a parsed template with v
         t = p.toks[i];
         if (t.b !== undefined) { m.push(t.b); continue; }
         switch (t.t) {
-            case "vv": m.push(u7); break;
+            case "vv": case "bit": m.push(u7); break;
             case "id": m.push(devId); break;
             case "vh": m.push((u14 >> 7) & 0x7F); break;
             case "vl": m.push(u14 & 0x7F); break;
@@ -182,7 +191,7 @@ function decode(p, m, c) {
         t = p.toks[i];
         if (t.b !== undefined) { if (m[i] !== t.b) return null; continue; }
         switch (t.t) {
-            case "vv": v7 = m[i]; hasV = true; break;
+            case "vv": case "bit": v7 = m[i]; hasV = true; break;
             case "id": if (m[i] !== devId) return null; break;
             case "vh": h = m[i]; has14 = true; break;
             case "vl": l = m[i]; has14 = true; break;
@@ -204,6 +213,20 @@ function valueOf(i) {                           // control position -> value to 
     var c = ctrls[i];
     return Math.round(c.min + (c.max - c.min) * xs[i]);
 }
+// bit-mask switches: switches whose message has "bit" share one byte with every switch that has the same message
+function isBit(i) { return isSwitch(i) && !oneShot(i) && /(^|\s)(bit|bits|mask)(\s|$)/i.test(ctrls[i].tpl); }
+function groupKey(i) { return ctrls[i].tpl.toLowerCase() + "|" + ctrls[i].ch; }
+function groupOfBit(i) {
+    var g = [], k = groupKey(i), j;
+    for (j = 16; j < N; j++) if (isBit(j) && groupKey(j) === k) g.push(j);
+    return g;
+}
+function sendValue(i) {                         // the value the control's message carries
+    if (!isBit(i)) return valueOf(i);
+    var g = groupOfBit(i), v = 0, j;
+    for (j = 0; j < g.length; j++) v |= valueOf(g[j]);
+    return v;
+}
 function posOf(i, v) {
     var c = ctrls[i];
     if (c.max === c.min) return 0;
@@ -219,8 +242,16 @@ function showStrip(i) {
         outlet(1, ["t" + i, "mode", oneShot(i) ? 0 : 1]);
         return;
     }
-    outlet(1, ["n" + i].concat(nm));
+    outlet(1, ["n" + i].concat(fitLabel(ctrls[i].name || " ", 9).split(" ")));
     outlet(1, ["v" + i, ctrls[i].tpl ? valueOf(i) : "-"]);
+}
+
+function fitLabel(t, n) {                       // a long name, shortened to fit under a knob: "Structure1&2" -> "Strctr1&2"
+    t = String(t);
+    if (t.length <= n) return t;
+    t = t.replace(/\s+/g, "");
+    while (t.length > n && /[a-z][aeiou]/.test(t.substr(1))) t = t.charAt(0) + t.substr(1).replace(/([^\s])[aeiou]/, "$1");
+    return t.length > n ? t.substr(0, n) : t;
 }
 
 function showMenu() {
@@ -259,7 +290,9 @@ function showAll() {
 
 // ------------------------------------------------------------------ state (stored in the Live set by [pattr])
 function store() {
-    var s = encodeURIComponent(JSON.stringify({ v: 1, sel: sel, id: devId, c: ctrls, p: presets, a: activeSlot }));
+    var o = { v: 1, sel: sel, id: devId, c: ctrls, p: presets, a: activeSlot };
+    if (mapPages.length) o.m = { f: mapName, k: curPage, g: packPages(mapPages) };
+    var s = encodeURIComponent(JSON.stringify(o)).replace(/%20/g, "+");     // "+" itself is stored as %2B
     if (s === lastStore) return;
     lastStore = s;
     outlet(0, ["store", s]);
@@ -269,29 +302,55 @@ function restore() {
     var s = arrayfromargs(arguments).join(" ");
     if (s === "" || s === "0" || s === lastStore) return;
     var o;
-    try { o = JSON.parse(decodeURIComponent(s)); } catch (e) { post("Mixer: stored state unreadable\n"); return; }
+    try { o = JSON.parse(decodeURIComponent(s.replace(/\+/g, "%20"))); } catch (e) { post("Mixer: stored state unreadable\n"); return; }
     if (!o || !o.c) return;
     lastStore = s;
-    for (var i = 0; i < N; i++) {
-        var d = o.c[i] || defCtrl(i), c = defCtrl(i);
-        if (typeof d.name === "string") c.name = d.name;
-        if (typeof d.tpl === "string") c.tpl = d.tpl;
-        if (typeof d.min === "number") c.min = d.min;
-        if (typeof d.max === "number") c.max = d.max;
-        if (typeof d.ch === "number") c.ch = clip(d.ch | 0, 0, 16);
-        ctrls[i] = c;
-        lastSent[i] = null;
-    }
+    for (var i = 0; i < N; i++) { ctrls[i] = cleanCtrl(o.c[i], i); lastSent[i] = null; }
     sel = clip(o.sel | 0, 0, N - 1);
     if (typeof o.id === "number") devId = clip(o.id | 0, 0, 127);
     if (o.p && o.p.length) for (var k = 0; k < NP; k++) presets[k] = o.p[k] && o.p[k].length ? o.p[k] : null;
     if (typeof o.a === "number") activeSlot = clip(o.a | 0, -1, NP - 1);
+    mapPages = []; mapName = ""; curPage = -1;
+    if (o.m && o.m.g && o.m.g.length) { mapPages = unpackPages(o.m.g); mapName = String(o.m.f || ""); curPage = clip(o.m.k | 0, 0, mapPages.length - 1); }
+    showPages();
     showAll();
+}
+
+// map pages are stored compactly: a control is [name, message, min, max, ch] (0 = an empty control)
+function packPages(pages) {
+    var r = [], k, i, c, cc;
+    for (k = 0; k < pages.length; k++) {
+        cc = [];
+        for (i = 0; i < N; i++) { c = pages[k].c[i]; cc.push(c && c.tpl ? [c.name, c.tpl, c.min, c.max, c.ch] : 0); }
+        r.push({ t: pages[k].t, c: cc, x: pages[k].x, p: pages[k].p, a: pages[k].a });
+    }
+    return r;
+}
+function unpackPages(g) {
+    var r = [], k, i, c, cc;
+    for (k = 0; k < g.length; k++) {
+        cc = [];
+        for (i = 0; i < N; i++) { c = g[k].c && g[k].c[i]; cc.push(c && c.length ? { name: c[0], tpl: c[1], min: c[2], max: c[3], ch: c[4] } : null); }
+        r.push({ t: String(g[k].t), c: cc, x: g[k].x || [], p: g[k].p || [], a: typeof g[k].a === "number" ? g[k].a : -1 });
+    }
+    return r;
+}
+
+function cleanCtrl(d, i) {                      // a stored control -> a valid one
+    var c = defCtrl(i);
+    if (!d) return c;
+    if (typeof d.name === "string") c.name = d.name;
+    if (typeof d.tpl === "string") c.tpl = d.tpl;
+    if (typeof d.min === "number") c.min = d.min;
+    if (typeof d.max === "number") c.max = d.max;
+    if (typeof d.ch === "number") c.ch = clip(d.ch | 0, 0, 16);
+    return c;
 }
 
 // ------------------------------------------------------------------ startup / settings
 function init() {
     ready = true;
+    showPages();
     showAll();
     status("MIDI Mixer " + VERSION + " ready - pick a control, type its message");
 }
@@ -318,7 +377,7 @@ function p(i, x) {                              // a control moved (hand or auto
     }
     xs[i] = clip(+x, 0, 1);
     if (!ready) return;
-    if (isSwitch(i)) { if (ctrls[i].tpl && valueOf(i) !== lastSent[i]) queue(i); return; }
+    if (isSwitch(i)) { if (ctrls[i].tpl && sendValue(i) !== lastSent[i]) queue(i); return; }
     var v = valueOf(i);
     outlet(1, ["v" + i, ctrls[i].tpl ? v : "-"]);
     if (!ctrls[i].tpl) return;
@@ -347,11 +406,12 @@ function sendCtrl(i, force) {
     if (!c.tpl) return false;
     var pr = parseTpl(c.tpl, c.ch);
     if (pr.err) { status(tag(i) + ": " + pr.err); return false; }
-    var v = valueOf(i);
+    var v = sendValue(i);
     if (!force && v === lastSent[i]) return false;
     var m = build(pr, v), j;
     for (j = 0; j < m.length; j++) outlet(2, m[j]);
     lastSent[i] = v;
+    if (isBit(i)) { var g = groupOfBit(i); for (j = 0; j < g.length; j++) lastSent[g[j]] = v; }
     if (i === sel) ui("last", "Out " + tag(i) + "=" + v + ": " + brief(m));
     return true;
 }
@@ -409,7 +469,11 @@ function setRange(a, b) {
     lastSent[sel] = null;
     outlet(0, ["min", "set", a]); outlet(0, ["max", "set", b]);
     showStrip(sel); store();
-    if (isSwitch(sel)) { status(tag(sel) + (a === b ? " one-shot button: sends " + a + " on every press" : " switch: off sends " + a + ", on sends " + b)); return; }
+    if (isSwitch(sel)) {
+        if (isBit(sel)) status(tag(sel) + " bit-mask switch: on adds " + b + " to the byte" + (a ? ", off adds " + a : ""));
+        else status(tag(sel) + (a === b ? " one-shot button: sends " + a + " on every press" : " switch: off sends " + a + ", on sends " + b));
+        return;
+    }
     var lo = Math.min(a, b), hi = Math.max(a, b), bits = bitsOf(c.tpl), warn = "";
     var top = lo < 0 ? (1 << (bits - 1)) - 1 : (1 << bits) - 1, bottom = lo < 0 ? -(1 << (bits - 1)) : 0;
     if (c.tpl && (hi > top || lo < bottom)) warn = " - too big for " + bits + "-bit (" + bottom + " to " + top + ")";
@@ -459,7 +523,12 @@ function snap() {                               // send every control, one messa
 function startSnap(why) {
     snapping = false; snapTask.cancel();
     snapList = [];
-    for (var i = 0; i < N; i++) if (ctrls[i].tpl && !oneShot(i)) snapList.push(i);     // buttons are actions, not settings
+    var seen = {};
+    for (var i = 0; i < N; i++) {
+        if (!ctrls[i].tpl || oneShot(i)) continue;     // buttons are actions, not settings
+        if (isBit(i)) { if (seen[groupKey(i)]) continue; seen[groupKey(i)] = true; }    // one message per bit-mask byte
+        snapList.push(i);
+    }
     if (snapList.length === 0) { status("No control has a message yet"); return; }
     snapping = true;
     snapDone = why + "sent " + snapList.length + " controls";
@@ -499,21 +568,30 @@ function storeSlot(k) {
     status("Preset " + (k + 1) + " stored");
 }
 
+// set every control to the values in vals (null = leave it) and move the Live controls, without sending
+function setValues(vals) {
+    var i, set = [];
+    for (i = 0; i < N; i++) {
+        if (oneShot(i) || !vals || vals[i] === null || vals[i] === undefined) continue;
+        xs[i] = posOf(i, vals[i]);
+        if (isSwitch(i)) xs[i] = xs[i] >= 0.5 ? 1 : 0;
+        set.push(i);
+    }
+    for (i = 0; i < set.length; i++) lastSent[set[i]] = sendValue(set[i]);     // after all xs: bit-mask bytes
+    for (i = 0; i < set.length; i++) {
+        var j = set[i];
+        if (!isSwitch(j)) outlet(1, ["v" + j, ctrls[j].tpl ? valueOf(j) : "-"]);
+        outlet(3, [j, xs[j]]);                  // move the control (Live records it when automation is armed)
+    }
+}
+
 function recallSlot(k) {
     if (!presets[k]) {
         showSlots();
         status("Preset " + (k + 1) + " is empty - press Store, then " + (k + 1));
         return;
     }
-    var vals = presets[k], i;
-    for (i = 0; i < N; i++) {
-        if (oneShot(i) || vals[i] === null || vals[i] === undefined) continue;
-        xs[i] = posOf(i, vals[i]);
-        if (isSwitch(i)) xs[i] = xs[i] >= 0.5 ? 1 : 0;
-        lastSent[i] = valueOf(i);               // the control's own output must not send: the paced send below does
-        if (!isSwitch(i)) outlet(1, ["v" + i, ctrls[i].tpl ? valueOf(i) : "-"]);
-        outlet(3, [i, xs[i]]);                  // move the control (Live records it when automation is armed)
-    }
+    setValues(presets[k]);                      // the control's own output must not send: the paced send below does
     activeSlot = k;
     showSlots(); store();
     startSnap("Preset " + (k + 1) + ": ");
@@ -579,9 +657,12 @@ function follow(m) {                            // the synth sent a message one 
         var v = decode(pr, m, c);
         if (v === null) continue;
         hit = true;
-        xs[i] = posOf(i, v);
-        if (isSwitch(i)) { xs[i] = xs[i] >= 0.5 ? 1 : 0; v = valueOf(i); }
-        else outlet(1, ["v" + i, v]);
+        if (isBit(i)) xs[i] = c.max !== c.min && (v & c.max) === c.max ? 1 : 0;    // is this switch's bit set?
+        else {
+            xs[i] = posOf(i, v);
+            if (isSwitch(i)) { xs[i] = xs[i] >= 0.5 ? 1 : 0; v = valueOf(i); }
+        }
+        if (!isSwitch(i)) outlet(1, ["v" + i, v]);
         lastSent[i] = v;                        // so moving the control does not send it straight back
         outlet(3, [i, xs[i]]);                  // the control outputs -> Live records it when arming automation
     }
@@ -698,6 +779,231 @@ function finishLearn() {
 }
 
 // ------------------------------------------------------------------ misc
+// ------------------------------------------------------------------ Import an Atari Cubase MIDI Mixer map (.mix)
+// File: "S400", object count (2 bytes), record size (4 bytes, 58 or 57), then one record per object:
+//   [0] type 1 value box, 2 vertical fader, 3 horizontal fader, 4 switch, 5 knob, 6 text label
+//   [2..9] x y w h   [10..21] name   [22..37] message (ends with FF)   [38] value position (FF = none)
+//   [43] MIDI channel (0-15; Cubase puts it in the status byte)   [45] min   [46] max
+// Cubase recalculated Roland checksums when it sent, so the map's checksum byte becomes ck.
+function readFile(path) {
+    var f = new File(path, "read"), b = [], part;
+    if (!f.isopen) return null;
+    while (f.position < f.eof) {
+        part = f.readbytes(Math.min(4096, f.eof - f.position));
+        if (!part || part.length === 0) break;
+        for (var i = 0; i < part.length; i++) b.push(part[i] & 255);
+    }
+    f.close();
+    return b;
+}
+
+function cleanText(b, from, len) {               // null-terminated text, printable characters only
+    var t = "", i, c;
+    for (i = from; i < from + len && i < b.length; i++) {
+        c = b[i];
+        if (c === 0) break;
+        if (c >= 32 && c < 127 && c !== 44 && c !== 59 && c !== 92) t += String.fromCharCode(c);
+        else if (c >= 32) t += " ";
+    }
+    return t.replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+}
+
+function parseMix(b) {                           // -> {ctrls: [...], labels: [...]} or {err}
+    if (!b || b.length < 10) return { err: "file is empty or unreadable" };
+    if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== "S400") return { err: "not a Cubase mixer map (.mix)" };
+    var n = (b[4] << 8) | b[5], size = ((b[6] << 24) | (b[7] << 16) | (b[8] << 8) | b[9]) >>> 0;
+    if (size < 47 || size > 256) return { err: "unknown map record size " + size };
+    var out = { ctrls: [], labels: [], skipped: 0 }, k, r, o, typ;
+    for (k = 0; k < n; k++) {
+        o = 10 + k * size;
+        if (o + 47 > b.length) break;
+        r = b.slice(o, o + size);
+        typ = r[0];
+        var x = (r[2] << 8) | r[3], y = (r[4] << 8) | r[5], w = (r[6] << 8) | r[7], h = (r[8] << 8) | r[9];
+        var nm = cleanText(r, 10, 12);
+        if (typ === 6) { if (nm) out.labels.push({ t: nm, x: x, y: y, w: w }); continue; }
+        if (typ < 1 || typ > 5) continue;
+        var m = [], i;
+        for (i = 22; i < 38 && r[i] !== 0xFF; i++) m.push(r[i]);
+        if (m.length === 0) continue;
+        if (m[0] === 0xF0 && m[m.length - 1] !== 0xF7) m.push(0xF7);
+        var pos = r[38], init = null, toks = [], ch = 0;
+        for (i = 0; i < m.length; i++) toks.push(hx(m[i]));
+        if (pos < m.length && pos > 0 && m[pos] < 0x80) { init = m[pos]; toks[pos] = "xx"; }
+        if (m[0] === 0xF0 && m[1] === 0x41 && m[4] === 0x12 && m.length >= 10 && pos !== m.length - 2) toks[m.length - 2] = "ck";
+        if (m[0] >= 0x80 && m[0] <= 0xEF) ch = (r[43] & 15) + 1;
+        var tpl = toks.join(" "), pr = parseTpl(tpl, ch);
+        if (pr.err) { out.skipped++; continue; }
+        out.ctrls.push({ kind: typ === 4 ? 2 : (typ === 2 || typ === 3 ? 1 : 0), name: nm, tpl: pr.disp, ch: ch,
+            min: r[45], max: r[46], init: init, x: x, y: y, w: w, h: h });
+    }
+    return out;
+}
+
+function sectionOf(c, labels) {                 // the nearest label above the control that overlaps it sideways
+    var best = -1, i, L;
+    for (i = 0; i < labels.length; i++) {
+        L = labels[i];
+        if (L.y > c.y + 4 || L.x > c.x + c.w || L.x + L.w < c.x) continue;
+        if (best < 0 || L.y > labels[best].y) best = i;
+    }
+    return best;
+}
+
+function shortTag(t) {                          // "PARTIAL 1" -> "PART1", "TVF 1" -> "TVF1"
+    var w = t.split(" ");
+    return (w[0].substr(0, 4) + w.slice(1).join("")).substr(0, 6);
+}
+
+function buildPages(map, title) {
+    var cs = map.ctrls, labels = map.labels, i, j;
+    // bit-mask groups: switches with the same message whose On values are different single bits (D-110 partial mute)
+    var byMsg = {};
+    for (i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.kind !== 2 || c.min === c.max) continue;
+        var key = c.tpl + "|" + c.ch;
+        (byMsg[key] = byMsg[key] || []).push(c);
+    }
+    for (var key in byMsg) {
+        var g = byMsg[key], ok = g.length >= 2 && g.length <= 8, bits = 0;
+        for (j = 0; j < g.length && ok; j++) {
+            var b = g[j].min;
+            if (b === 0 || (b & (b - 1)) || (bits & b)) ok = false;
+            bits |= b;
+        }
+        if (!ok) continue;
+        for (j = 0; j < g.length; j++) {
+            g[j].tpl = g[j].tpl.replace(/(^|\s)xx(\s|$)/i, "$1bit$2");
+            g[j].on = g[j].init !== null && (g[j].init & g[j].min) === g[j].min;
+            g[j].max = g[j].min; g[j].min = 0; g[j].group = g;
+        }
+    }
+    // sections (text labels), column by column; controls inside a section column by column
+    var secs = [], sx;
+    for (i = 0; i < labels.length; i++) secs.push({ t: labels[i].t, l: labels[i], c: [] });
+    var loose = { t: "", l: { x: 0, y: -1 }, c: [] };
+    for (i = 0; i < cs.length; i++) { sx = sectionOf(cs[i], labels); (sx < 0 ? loose : secs[sx]).c.push(cs[i]); }
+    secs.push(loose);
+    var colKey = function (o) { return Math.round(o.x / 24); };
+    secs.sort(function (a, b) { return a.l.y < 0 ? -1 : (b.l.y < 0 ? 1 : (colKey(a.l) - colKey(b.l)) || (a.l.y - b.l.y)); });
+    // units: a control, or a whole bit-mask group (kept on one page); a section's units stay on one page if they can
+    var groups = [];
+    for (i = 0; i < secs.length; i++) {
+        secs[i].c.sort(function (a, b) { return (colKey(a) - colKey(b)) || (a.y - b.y) || (a.x - b.x); });
+        var su = [];
+        for (j = 0; j < secs[i].c.length; j++) {
+            c = secs[i].c[j];
+            if (c.used) continue;
+            if (c.group) { for (var q = 0; q < c.group.length; q++) { c.group[q].used = true; c.group[q].sec = secs[i].t; } su.push(c.group); }
+            else { c.used = true; c.sec = secs[i].t; su.push([c]); }
+        }
+        if (su.length) groups.push(su);
+    }
+    // pack into pages of 8 encoders, 8 faders, 8 switches (encoders and faders take each other's overflow)
+    var pages = [], pg = null;
+    var newPage = function () { pg = { e: [], f: [], s: [] }; pages.push(pg); };
+    var need = function (us) { var n = { d: 0, s: 0 }; for (var a = 0; a < us.length; a++) { if (us[a][0].kind === 2) n.s += us[a].length; else n.d++; } return n; };
+    var fits = function (us) { var n = need(us); return pg.s.length + n.s <= 8 && pg.e.length + pg.f.length + n.d <= 16; };
+    var empty = function () { return !pg.s.length && !pg.e.length && !pg.f.length; };
+    newPage();
+    for (i = 0; i < groups.length; i++) {
+        if (!fits(groups[i]) && !empty()) {
+            var nn = need(groups[i]);
+            if (nn.s <= 8 && nn.d <= 16) newPage();     // the section fits on a page of its own: start one
+        }
+        placeAll(groups[i]);
+    }
+    function placeAll(us) { for (var a = 0; a < us.length; a++) place(us[a]); }
+    function place(u) {
+        if (!fits([u])) newPage();
+        if (u[0].kind === 2) { for (var a = 0; a < u.length && pg.s.length < 8; a++) pg.s.push(u[a]); return; }
+        var c1 = u[0];
+        if (c1.kind === 1) (pg.f.length < 8 ? pg.f : pg.e).push(c1);
+        else (pg.e.length < 8 ? pg.e : pg.f).push(c1);
+    }
+    // to stored pages
+    var res = [];
+    for (var p = 0; p < pages.length; p++) {
+        var slots = [], vals = [], names = {}, secNames = [];
+        for (i = 0; i < 8; i++) { slots[i] = pages[p].e[i] || null; slots[8 + i] = pages[p].f[i] || null; slots[16 + i] = pages[p].s[i] || null; }
+        for (i = 0; i < N; i++) if (slots[i]) {
+            names[slots[i].name] = (names[slots[i].name] || 0) + 1;
+            if (slots[i].sec && secNames.join("|").indexOf(slots[i].sec) < 0 && secNames.length < 4) secNames.push(slots[i].sec);
+        }
+        var cc = [];
+        for (i = 0; i < N; i++) {
+            c = slots[i];
+            if (!c) { cc.push(null); vals.push(null); continue; }
+            var nm = c.name || "";
+            if (c.sec && (nm === "" || names[nm] > 1)) nm = (shortTag(c.sec) + " " + nm).replace(/\s+$/, "");
+            if (nm === "") nm = defCtrl(i).name;
+            cc.push({ name: nm, tpl: c.tpl, min: c.min, max: c.max, ch: c.ch });
+            if (c.group) vals.push(c.on ? c.max : c.min);
+            else if (c.kind === 2) vals.push(c.min === c.max ? null : (c.init === c.max ? c.max : c.min));
+            else vals.push(c.init === null ? c.min : c.init);
+        }
+        res.push({ t: (p + 1) + " " + (secNames.length ? secNames.join(" / ") : title + " " + (p + 1)), c: cc, x: vals, p: [], a: -1 });
+    }
+    return res;
+}
+
+function currentPage(t) {                       // the controls as they are now, as a page
+    var vals = [], cc = [], i;
+    for (i = 0; i < N; i++) {
+        cc.push({ name: ctrls[i].name, tpl: ctrls[i].tpl, min: ctrls[i].min, max: ctrls[i].max, ch: ctrls[i].ch });
+        vals.push(ctrls[i].tpl && !oneShot(i) ? valueOf(i) : null);
+    }
+    return { t: t, c: cc, x: vals, p: presets.slice(0), a: activeSlot };
+}
+
+function loadmap() {
+    var path = arrayfromargs(arguments).join(" ");
+    if (path === "") return;
+    var file = path.replace(/^.*[\/\\:]/, "");
+    var map = parseMix(readFile(path));
+    if (map.err) { status("Import " + file + ": " + map.err); return; }
+    if (map.ctrls.length === 0) { status("Import " + file + ": no controls with a message in it"); return; }
+    var pages = buildPages(map, file.replace(/\.[^.]*$/, ""));
+    var keep = false;
+    for (var i = 0; i < N; i++) if (ctrls[i].tpl) keep = true;
+    if (keep) pages.unshift(currentPage("Before import"));     // never lose the controls you had
+    mapPages = pages; mapName = file; curPage = -1;
+    loadPage(keep ? 1 : 0);
+    status("Imported " + file + ": " + map.ctrls.length + " controls on " + (pages.length - (keep ? 1 : 0)) + " pages" +
+        (map.skipped ? " (" + map.skipped + " skipped)" : "") + " - Snap sends the page");
+}
+
+function page(k) {                              // the Page menu
+    k = k | 0;
+    if (k < 0 || k >= mapPages.length || k === curPage) return;
+    loadPage(k);
+    status("Page " + mapPages[k].t + " - Snap sends it");
+}
+
+function loadPage(k) {
+    if (curPage >= 0 && curPage < mapPages.length) mapPages[curPage] = currentPage(mapPages[curPage].t);
+    var pg = mapPages[k], i;
+    snapping = false; snapTask.cancel(); pending = {}; pendingOrder = [];
+    for (i = 0; i < N; i++) { ctrls[i] = cleanCtrl(pg.c[i], i); lastSent[i] = null; xs[i] = 0; }
+    for (i = 0; i < NP; i++) presets[i] = pg.p && pg.p[i] && pg.p[i].length ? pg.p[i] : null;
+    activeSlot = typeof pg.a === "number" ? pg.a : -1;
+    curPage = k;
+    sel = 0;
+    showAll();
+    setValues(pg.x);
+    showPages();
+    store();
+}
+
+function showPages() {
+    outlet(0, ["pages", "clear"]);
+    if (mapPages.length === 0) { outlet(0, ["pages", "append", "(no map)"]); outlet(0, ["mapname", "Import a Cubase .mix map"]); return; }
+    for (var k = 0; k < mapPages.length; k++) outlet(0, ["pages", "append"].concat(String(mapPages[k].t).split(" ")));
+    outlet(0, ["pages", "set", curPage]);
+    outlet(0, ["mapname"].concat(mapName.split(" ")));
+}
+
 function anything() { status("Engine got unknown message: " + messagename); }
 
 function notifydeleted() { flushTask.cancel(); snapTask.cancel(); learnTask.cancel(); }

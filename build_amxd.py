@@ -144,7 +144,7 @@ comment("Message (SysEx, CC, program...) - Enter to apply:", 1340, 560, [X, 48, 
 tte = ui("textedit", 1340, 590, [X, 64, 330, 36], 4, ["", "int", "", ""], outputmode=1, fontsize=11.0)
 rtt = obj("route text", 1340, 620, nout=2); pt_ = obj("prepend tpl", 1340, 650)
 line(tte,0,rtt); line(rtt,0,pt_); line(pt_,0,js)
-comment("xx value | vh vl 14-bit | nh nl nibbles | ChckSm Roland checksum | ID = the ID box | B0 07 xx (CC), C0 xx (program); Ch 0 = as typed",
+comment("xx value | vh vl 14-bit | nh nl nibbles | ChckSm checksum | ID box | bit = switches add their To | B0 07 xx = CC | Ch 0 = as typed",
         1500, 560, [X, 101, 330, 27], fontsize=9.0)
 
 st = comment("MIDI Mixer", 900, 700, [X, 127, 330, 18], fontface=1, fontsize=10.5)
@@ -170,14 +170,26 @@ for k in range(NP):
     psl = obj("prepend slot %d" % k, 1900 + k * 90, 510); line(sb_,0,psl); line(psl,0,js)
     line(rl, slot_out[k], sb_)                                     # "text ...", "texton ...", "set 0/1"
 
-r = obj("route status tpltext nametext menu min max last store ch id gettime storebtn", 900, 800, nout=13)
+# ---------------------------------------------------------------- Import a Cubase map + Page menu (a column on the right)
+IX = PX + 50
+imb = ui("live.text", 2700, 400, [IX, 2, 100, 18], 2, ["", "float"], text="Import map", texton="Import map", mode=0,
+         fontsize=9.0, **param("Import Map", parameter_invisible=2))
+irb = obj("route bang", 2700, 430, nout=2); iod = obj("opendialog", 2700, 460, nout=2)
+ipl = obj("prepend loadmap", 2700, 490); line(imb,0,irb); line(irb,0,iod); line(iod,0,ipl); line(ipl,0,js)
+comment("Page", 2850, 400, [IX, 24, 30, 16], fontsize=9.0)
+pgm = ui("umenu", 2850, 430, [IX, 40, 100, 20], 3, ["int", "", ""], items=["(no map)"], fontsize=9.0)
+ppg = obj("prepend page", 2850, 460); line(pgm,0,ppg); line(ppg,0,js)
+mapn = comment("Import a Cubase .mix map", 2850, 490, [IX, 62, 100, 40], fontsize=9.0)
+
+r = obj("route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname", 900, 800, nout=15)
 line(js, 0, r)
 p1 = obj("prepend set", 900, 830); line(r,0,p1); line(p1,0,st)
 line(r,1,tte); line(r,2,nte); line(r,3,menu); line(r,4,nmin); line(r,5,nmax)
 p6 = obj("prepend set", 1100, 830); line(r,6,p6); line(p6,0,last)
-line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst); line(r,11,stb)
+line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst); line(r,11,stb); line(r,12,pgm)
+pmn = obj("prepend set", 2850, 830); line(r,13,pmn); line(pmn,0,mapn)
 
-DEVW = PX + 48
+DEVW = IX + 104
 patcher = {"patcher": {"fileversion": 1,
   "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
   "classnamespace": "box", "rect": [60.0, 100.0, 1600.0, 900.0], "openinpresentation": 1,

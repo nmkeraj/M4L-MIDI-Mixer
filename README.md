@@ -1,4 +1,4 @@
-# SysEx MIDI Mixer 1.3.0 (Max for Live)
+# SysEx MIDI Mixer 1.4.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the old Atari Cubase MIDI Mixer: SysEx, CCs, program changes and NRPNs.
 Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmkeraj/M4L-Ableton-SysEx`), with the same "thin patch + js engine + build script" structure.
@@ -7,6 +7,8 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 - When a control moves, by hand or from **Live automation**, the message is filled with the value and sent to the synth.
 - **Messages:** SysEx (`F0 … F7`) or channel messages: CC `B0 07 xx`, program change `C0 xx`, RPN/NRPN strings (running status allowed).
 - **Switches** work like the Cubase ones: From ≠ To is a toggle (off sends From, on sends To); From = To is a one-shot button.
+- **Bit-mask switches:** several switches share one byte, each switch sets its own bit (e.g. Roland D-110 partial mute: 4 switches, 1 2 4 8).
+- **Import Cubase maps:** loads an Atari Cubase MIDI Mixer map (`.mix`) and spreads its controls over pages of 24, chosen from the Page menu.
 - **8 preset slots** (like Cubase snapshots): store the values of every control, recall them with one click.
 - **Learn:** move a knob on the synth (SysEx or CC) and the device works out the message, value byte(s), checksum and range by itself.
 - **Follow:** when the synth sends a message that matches a control, the control moves with it. With automation arm on, Live records it.
@@ -32,6 +34,8 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s). Works with SysEx and with CC, program change, aftertouch and pitch bend (notes are ignored) |
 | Send | Sends the selected control's current value |
 | Snap | Sends every control (one-shot buttons excepted), one message every *Rate* ms, to recall the whole mix on the synth. Press again to stop |
+| Import map | Opens an Atari Cubase MIDI Mixer map (`.mix`, e.g. from the `Atari` folder in this repo) and spreads its controls over **pages**. See *Importing Cubase maps* |
+| Page | Picks a page of the imported map. Each page keeps its own messages, values and presets |
 | Store, 1–8 | Preset slots. **Store**, then a slot, keeps every control's current value there (a stored slot shows `*`). Clicking a slot recalls it: the controls move, and the mix is sent one message every *Rate* ms. The last recalled slot stays lit. One-shot buttons are not stored. Presets are saved with the Live set; the slots are Live parameters, so a recall can be automated |
 | On Play | When on, the mix is sent (as with Snap) each time Live starts playing from the start of the song (song position under half a beat). Starting in the middle of the song sends nothing. It does what the Cubase manual suggests by placing setup SysEx in a count-in before the song. Saved with the set |
 | MIDI In | On (default): notes and CCs pass through, and incoming SysEx and CCs drive Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
@@ -49,6 +53,7 @@ Separate tokens with spaces. Case doesn't matter.
 | `nh nl` | Value as two nibbles |
 | `ID` (or `dev`, `devid`) | The value of the ID box. Not `dd`: DD is a real hex byte |
 | `ChckSm` (or `ck`, `cs`, `chk`, `checksum`, `sum`) | Roland checksum, worked out automatically. Sums from byte 5 (after `F0 41 dev model 12`), or from a `[` marker if one is present. SysEx only |
+| `bit` (or `mask`) | Bit-mask switch. Every switch with the same message (and Ch) shares one byte: the value sent is the **To** values of the switches that are on, added together. Give each switch a different bit as To (1, 2, 4, 8 …) and From 0 |
 
 Negative values are sent as two's complement in the given width.
 
@@ -71,6 +76,32 @@ Sustain switch:         B0 40 xx                              switch, from 0 to 
 ```
 
 Running status is allowed (`B0 64 02 65 00 …` is sent as `B0 64 02 B0 65 00 …`).
+
+### Bit-mask switches
+
+Some synths pack several on/off settings into one byte. On the D-110, the partial mute byte (`04 00 0C`) has one bit per partial. Set up S1–S4 like this:
+
+```
+S1  F0 41 10 16 12 04 00 0C bit ck F7   From 0  To 1    (partial 1)
+S2  F0 41 10 16 12 04 00 0C bit ck F7   From 0  To 2    (partial 2)
+S3  F0 41 10 16 12 04 00 0C bit ck F7   From 0  To 4    (partial 3)
+S4  F0 41 10 16 12 04 00 0C bit ck F7   From 0  To 8    (partial 4)
+```
+
+With S1 and S3 on, the byte is 1 + 4 = 05. A switch only changes its own bit, and Follow lights each switch from its bit. Snap and presets send the byte once.
+
+## Importing Cubase maps
+
+**Import map** reads the mixer maps of the Atari Cubase MIDI Mixer (`.mix`, the `S400` format). About 130 maps are in `Atari/Atari-Cubase-Mixer-Maps.zip`, for example `roland/d110tone.mix` (a D-110 tone editor with 98 controls).
+
+- Each Cubase control becomes a mixer control with its name, message, range (From/To) and MIDI channel. The value byte becomes `xx`. In Roland DT1 messages the checksum byte becomes `ck`. Cubase worked the checksum out when sending, and most checksums stored in the maps are wrong.
+- Knobs and value boxes go to the encoders, faders to the faders (each takes the other's overflow), and switches to the switches. One-shot buttons stay one-shot buttons.
+- Switches that write different bits of the same byte become bit-mask switches, e.g. D-110 Solo1–Solo4.
+- The controls are spread over pages of 8 + 8 + 8, in the map's own sections (its text labels, e.g. *PARTIAL 1*, *TVF 1*). A section is kept on one page when it fits. When two controls on a page have the same name, the section is added: *TVA1 Attack*, *TVF1 Attack*. The Page menu shows the sections on each page.
+- The controls start at the values stored in the map. Nothing is sent when you import or change pages: press **Snap** to send the page.
+- If you had controls set up, they are kept as the page **Before import**.
+- The pages are saved with the Live set. Each page keeps its own edits, values and presets.
+- Live automation belongs to the control (Enc 1, Fader 3 …), not to the page. Changing pages while automation plays sends that automation to the new page's messages.
 
 ## Automation
 
@@ -95,3 +126,5 @@ The js engine was tested outside Max (message filling, Roland checksum, 14-bit s
 - On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`.
 - The ID box shows and takes hex (number box `format` Hex).
 - The switches change between toggle and button when From = To (the device sends `mode 0/1` to the `live.text`), and show the name you type.
+- Import map: the file dialog (`opendialog`) shows .mix files, and `js` reads them (the `File` object, `readbytes`). The Page menu fills in and the controls move to the map's values. Tested outside Max on all 130 maps in the zip.
+- Bit-mask switches: on a D-110, Solo1–Solo4 turn partials on and off without changing the other partials.
