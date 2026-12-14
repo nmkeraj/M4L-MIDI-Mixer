@@ -36,17 +36,20 @@ Separate tokens with spaces. Case doesn't matter.
 | Token | Meaning |
 |---|---|
 | `F0 41 10 …` | Fixed hex bytes |
-| `vv` | Value, 7 bit |
+| `xx` (or `vv`) | Value, 7 bit |
 | `vh vl` | 14-bit value: high 7 bits, low 7 bits. Write `vl vh` for synths that send the LSB first |
 | `nh nl` | Value as two nibbles |
-| `ck` | Roland checksum. Sums from byte 5 (after `F0 41 dev model 12`), or from a `[` marker if one is present |
+| `ChckSm` (or `ck`, `cs`, `chk`, `checksum`, `sum`) | Roland checksum, worked out automatically. Sums from byte 5 (after `F0 41 dev model 12`), or from a `[` marker if one is present |
 
 Negative values are sent as two's complement in the given width.
+
+Example: `F0 41 10 16 12 04 00 00 25 xx ChckSm F7` with Min 0 and Max 127. With the slider halfway it sends
+`F0 41 10 16 12 04 00 00 25 40 17 F7` (04+00+00+25+40 = 69h, so the checksum is 80h − 69h = 17h).
 
 Examples (check the addresses in your synth's manual):
 
 ```
-Roland D-110 (DT1):     F0 41 10 16 12 aa aa aa vv ck F7      min 0    max 100
+Roland D-110 (DT1):     F0 41 10 16 12 aa aa aa xx ChckSm F7  min 0    max 100
 Korg 03R/W style:       F0 42 30 mm 41 pp pp vl vh F7         min -99  max 99
 Yamaha DX/TX style:     F0 43 10 pp pp vv F7
 ```

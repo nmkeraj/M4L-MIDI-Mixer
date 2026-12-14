@@ -7,10 +7,10 @@
 //
 // Template tokens (separated by spaces, case does not matter):
 //   F0 41 10 ...  fixed hex bytes
-//   vv            value, 7 bit (0-127; negative values as 7-bit two's complement)
+//   vv or xx      value, 7 bit (0-127; negative values as 7-bit two's complement)
 //   vh vl         value as 14 bit: high 7 bits, low 7 bits (use "vl vh" for LSB-first synths)
 //   nh nl         value as nibbles: high 4 bits, low 4 bits
-//   ck            Roland checksum. Sums the bytes after the "[" marker, or from byte 5 if there is
+//   ck            Roland checksum (also ChckSm, cs, chk, checksum, sum ...). Sums the bytes after the "[" marker, or from byte 5 if there is
 //                 no marker (F0 41 dev model 12 [address data] ck F7)
 //   [             marks where the checksum starts (not a byte)
 // Example, Roland D-110 part 1 level:  F0 41 10 16 12 03 00 0B vv ck F7
@@ -72,7 +72,9 @@ function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
 // ------------------------------------------------------------------ templates
 // parse "F0 41 10 vv ck F7" -> {toks: [{b: byte} | {t: "vv"}], ckStart: index or -1} or {err}
-var VARS = { vv: 1, vh: 1, vl: 1, nh: 1, nl: 1, ck: 1 };
+var VARS = { vv: "vv", xx: "vv", vh: "vh", vl: "vl", nh: "nh", nl: "nl",
+    ck: "ck", cs: "ck", chk: "ck", chks: "ck", chksm: "ck", chcksm: "ck", chksum: "ck", chcksum: "ck",
+    cksm: "ck", cksum: "ck", sum: "ck", checksum: "ck" };   // other spellings are kept as typed
 
 function parseTpl(s) {
     var raw = String(s).replace(/,/g, " ").replace(/\[/g, " [ ").split(/\s+/), toks = [], ckStart = -1, i, t, v;
@@ -80,8 +82,8 @@ function parseTpl(s) {
         t = raw[i].toLowerCase();
         if (t === "") continue;
         if (t === "[") { ckStart = toks.length; continue; }
-        if (VARS[t]) { toks.push({ t: t }); continue; }
-        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or vv/vh/vl/nh/nl/ck" };
+        if (VARS[t]) { toks.push({ t: VARS[t], s: raw[i] }); continue; }
+        if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm" };
         v = parseInt(t, 16);
         toks.push({ b: v });
     }
@@ -96,7 +98,7 @@ function tplText(p) {                           // tokens -> tidy text
     var out = [], i;
     for (i = 0; i < p.toks.length; i++) {
         if (i === p.ckStart && hasCk(p) && p.ckStart !== 5) out.push("[");
-        out.push(p.toks[i].t ? p.toks[i].t : hx(p.toks[i].b));
+        out.push(p.toks[i].t ? (p.toks[i].s || p.toks[i].t) : hx(p.toks[i].b));
     }
     return out.join(" ");
 }
@@ -442,8 +444,8 @@ function finishLearn() {
     if (pos.length === 0) { status("LEARN: no value byte found"); return; }
     var toks = [], warn = "";
     for (j = 0; j < L; j++) toks.push(hx(last[j]));
-    if (ck >= 0) toks[ck] = "ck";
-    if (pos.length === 1) toks[pos[0]] = "vv";
+    if (ck >= 0) toks[ck] = "ChckSm";
+    if (pos.length === 1) toks[pos[0]] = "xx";
     else {
         var a = pos[0], b = pos[1], lo, hi, small = true;
         if (pos.length === 2) {
@@ -455,7 +457,7 @@ function finishLearn() {
         } else {
             var most = pos[0];
             for (i = 1; i < pos.length; i++) if (changes[pos[i]] > changes[most]) most = pos[i];
-            toks[most] = "vv";
+            toks[most] = "xx";
             warn = " - " + pos.length + " bytes changed, check it";
         }
     }
@@ -470,7 +472,8 @@ function finishLearn() {
         if (hi2 === null || v > hi2) hi2 = v;
     }
     if (pr.toks.length && hi2 !== null) {
-        var bits = c.tpl.indexOf("vh") >= 0 ? 14 : (c.tpl.indexOf("nh") >= 0 ? 8 : 7);
+        var bits = 7;
+        for (i = 0; i < pr.toks.length; i++) { if (pr.toks[i].t === "vh") bits = 14; else if (pr.toks[i].t === "nh" && bits < 14) bits = 8; }
         if (bits === 14 && hi2 > 8191) {         // two's complement negatives (Korg style)
             lo2 = null; hi2 = null; signed = true;
             for (i = 0; i < g.length; i++) {

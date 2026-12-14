@@ -109,7 +109,7 @@ comment("SysEx for this control (Enter to apply):", 1340, 560, [X, 48, 330, 16])
 tte = ui("textedit", 1340, 590, [X, 64, 330, 36], 4, ["", "int", "", ""], outputmode=1, fontsize=11.0)
 rtt = obj("route text", 1340, 620, nout=2); pt_ = obj("prepend tpl", 1340, 650)
 line(tte,0,rtt); line(rtt,0,pt_); line(pt_,0,js)
-comment("vv value | vh vl 14-bit hi lo | nh nl nibbles | ck Roland checksum ( [ = checksum start )",
+comment("xx value | vh vl 14-bit hi lo | nh nl nibbles | ChckSm Roland checksum ( [ = checksum start )",
         1500, 560, [X, 101, 330, 27], fontsize=9.0)
 
 st = comment("SysEx Mixer", 900, 700, [X, 127, 330, 18], fontface=1, fontsize=10.5)
