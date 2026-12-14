@@ -26,6 +26,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s) |
 | Send | Sends the selected control's current value |
 | Snap | Sends every control, one message every *Rate* ms, to recall the whole mix on the synth. Press again to stop |
+| MIDI In | On (default): notes and CCs pass through, and incoming SysEx drives Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
 | Rate ms | Minimum time between messages while a control moves (default 20). Raise it if an old synth chokes |
 
 ### Template tokens

@@ -16,7 +16,7 @@
 // Example, Roland D-110 part 1 level:  F0 41 10 16 12 03 00 0B vv ck F7
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader),
-//      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, learn, sendsel, snap, setrate <ms>,
+//      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, learn, sendsel, snap, setrate <ms>, midiin 0/1,
 //      restore <state> (pattr)
 // Out: 0 -> [route status tpltext nametext menu min max last store] (UI)
 //      1 -> [route n0..n15 v0..v15] (strip name and value labels)
@@ -48,6 +48,7 @@ var learning = false, learnMsgs = [];
 var learnTask = new Task(learnIdle, this);
 
 var cur = null, miInSx = false;
+var inOn = true;                                // MIDI In switch: off = ignore everything from the synth
 
 for (var c0 = 0; c0 < N; c0++) {
     ctrls.push(defCtrl(c0));
@@ -221,6 +222,13 @@ function init() {
 
 function setrate(v) { rate = clip(Math.round(v), 0, 1000); }
 
+function midiin(v) {                            // MIDI In switch
+    inOn = !!v;
+    cur = null; miInSx = false;
+    if (!inOn && learning) { learning = false; learnTask.cancel(); }
+    if (ready) status(inOn ? "MIDI In on - pass-through, Follow and Learn active" : "MIDI In off - incoming MIDI is ignored");
+}
+
 // ------------------------------------------------------------------ controls
 function p(i, x) {                              // an encoder or fader moved (hand or automation)
     i = i | 0;
@@ -327,9 +335,10 @@ function snapStep() {
 }
 
 // ------------------------------------------------------------------ incoming MIDI
-function sx(b) { feed(b & 255); }
+function sx(b) { if (inOn) feed(b & 255); }
 
 function rx(b) {                                // [midiin]: notes/CCs pass through, SysEx is not echoed
+    if (!inOn) return;
     b = b & 255;
     if (b >= 248) { outlet(2, b); return; }
     if (b === 240) { miInSx = true; return; }
@@ -381,6 +390,7 @@ function follow(m) {                            // a synth knob sent a message o
 // (or stop for 2 s). The bytes that changed become the value.
 function learn() {
     if (learning) { finishLearn(); return; }
+    if (!inOn) { status("LEARN needs MIDI In - turn it on first"); return; }
     learning = true; learnMsgs = [];
     status("LEARN " + tag(sel) + ": move the synth knob, then press Learn again");
 }

@@ -113,7 +113,10 @@ comment("vv value | vh vl 14-bit hi lo | nh nl nibbles | ck Roland checksum ( [ 
         1500, 560, [X, 101, 330, 27], fontsize=9.0)
 
 st = comment("SysEx Mixer", 900, 700, [X, 127, 330, 18], fontface=1, fontsize=10.5)
-last = comment("-", 1100, 700, [X, 148, 254, 18], fontsize=9.0)
+last = comment("-", 1100, 700, [X, 148, 202, 18], fontsize=9.0)
+mid = ui("live.text", 1450, 730, [X + 204, 148, 60, 18], 2, ["", "float"], text="MIDI In", texton="MIDI In", mode=1,
+         **param("MIDI In", parameter_initial=[1]))
+pmi = obj("prepend midiin", 1450, 760); line(mid,0,pmi); line(pmi,0,js)
 comment("ms", 1300, 700, [X + 312, 149, 20, 16], fontsize=9.0)
 rate = ui("live.numbox", 1300, 730, [X + 268, 148, 42, 18], 2, ["", "float"],
           **param("Rate ms", 1, parameter_mmin=0, parameter_mmax=500, parameter_unitstyle=0,
