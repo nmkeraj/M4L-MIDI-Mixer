@@ -99,10 +99,10 @@ nte = ui("textedit", 900, 590, [X + 36, 25, 114, 20], 4, ["", "int", "", ""], ou
 rtn = obj("route text", 900, 620, nout=2); pn = obj("prepend name", 900, 650)
 line(nte,0,rtn); line(rtn,0,pn); line(pn,0,js)
 comment("From", 1060, 560, [X + 156, 27, 30, 16])
-nmin = ui("number", 1060, 590, [X + 186, 25, 48, 20], 2, ["", "bang"], minimum=-8192, maximum=16383)
+nmin = ui("number", 1060, 590, [X + 186, 25, 48, 20], 2, ["", "bang"])
 pmin = obj("prepend min", 1060, 620); line(nmin,0,pmin); line(pmin,0,js)
 comment("To", 1200, 560, [X + 240, 27, 20, 16])
-nmax = ui("number", 1200, 590, [X + 262, 25, 68, 20], 2, ["", "bang"], minimum=-8192, maximum=16383)
+nmax = ui("number", 1200, 590, [X + 262, 25, 68, 20], 2, ["", "bang"])
 pmax = obj("prepend max", 1200, 620); line(nmax,0,pmax); line(pmax,0,js)
 
 comment("SysEx for this control (Enter to apply):", 1340, 560, [X, 48, 330, 16])

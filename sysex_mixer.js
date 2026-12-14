@@ -324,7 +324,6 @@ function bitsOf(tpl) {                          // how many bits the template's 
 
 function setRange(a, b) {
     var c = ctrls[sel];
-    a = clip(a, -8192, 16383); b = clip(b, -8192, 16383);
     c.min = a; c.max = b;
     lastSent[sel] = null;
     outlet(0, ["min", "set", a]); outlet(0, ["max", "set", b]);

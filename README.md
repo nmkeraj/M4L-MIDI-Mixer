@@ -21,7 +21,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 |---|---|
 | Menu (top right) | Picks the control to edit: E1–E8 are encoders, F1–F8 are faders |
 | Name | Label shown above the control |
-| From / To | The range the control works in: From = value at the bottom (encoder fully left), To = value at the top. 0–100, 0–127, -99–99 … Set To lower than From to reverse it (127–0). Each control has its own range, saved with the set. The device warns if the range doesn't fit the value format (e.g. over 127 with `xx`) |
+| From / To | The range the control works in: From = value at the bottom (encoder fully left), To = value at the top. Any range: 0–100, 0–127, -99–99 (Korg) … Set To lower than From to reverse it (127–0). Each control has its own range, saved with the set. The device warns if the range doesn't fit the value format (e.g. over 127 with `xx`) |
 | SysEx box | The template. Type it and press **Enter** |
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s) |
 | Send | Sends the selected control's current value |
