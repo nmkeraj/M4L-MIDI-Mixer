@@ -2,7 +2,7 @@
 // A SysEx MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
 // 8 encoders + 8 faders. Each control has its own SysEx template; when the control moves
 // (by hand or by Live automation) the template is filled with the value and sent to the synth.
-// Built on the SysEx Record Send 2.0.0 engine (same js + thin patch structure).
+// Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send) (same js + thin patch structure).
 // Keep this file in the same folder as the .amxd (or freeze the device).
 //
 // Template tokens (separated by spaces, case does not matter):
