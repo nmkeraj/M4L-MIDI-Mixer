@@ -145,7 +145,8 @@ function decode(p, m, c) {
     else if (hasN) { v = (nh << 4) | nl; bits = 8; }
     else if (hasV) { v = v7; bits = 7; }
     else return null;
-    if (c.min < 0 && v > c.max) v -= (1 << bits);      // negative values (two's complement)
+    var lo = Math.min(c.min, c.max), hi = Math.max(c.min, c.max);   // the range may be reversed (127 to 0)
+    if (lo < 0 && v > hi) v -= (1 << bits);           // negative values (two's complement)
     return v;
 }
 
@@ -310,8 +311,29 @@ function tpl() {
     status(tag(sel) + ": SysEx set (" + pr.toks.length + " bytes)" + (vars ? "" : " - no vv in it, it sends the same bytes"));
 }
 
-function min(v) { ctrls[sel].min = Math.round(v); lastSent[sel] = null; showStrip(sel); store(); }
-function max(v) { ctrls[sel].max = Math.round(v); lastSent[sel] = null; showStrip(sel); store(); }
+// Min = value at the bottom of the control, Max = value at the top. Max below Min reverses it (127 to 0).
+function min(v) { setRange(Math.round(v), ctrls[sel].max); }
+function max(v) { setRange(ctrls[sel].min, Math.round(v)); }
+
+function bitsOf(tpl) {                          // how many bits the template's value tokens hold
+    var pr = parseTpl(tpl), bits = 7, i;
+    if (pr.err) return 7;
+    for (i = 0; i < pr.toks.length; i++) { if (pr.toks[i].t === "vh") bits = 14; else if (pr.toks[i].t === "nh" && bits < 14) bits = 8; }
+    return bits;
+}
+
+function setRange(a, b) {
+    var c = ctrls[sel];
+    a = clip(a, -8192, 16383); b = clip(b, -8192, 16383);
+    c.min = a; c.max = b;
+    lastSent[sel] = null;
+    outlet(0, ["min", "set", a]); outlet(0, ["max", "set", b]);
+    showStrip(sel); store();
+    var lo = Math.min(a, b), hi = Math.max(a, b), bits = bitsOf(c.tpl), warn = "";
+    var top = lo < 0 ? (1 << (bits - 1)) - 1 : (1 << bits) - 1, bottom = lo < 0 ? -(1 << (bits - 1)) : 0;
+    if (c.tpl && (hi > top || lo < bottom)) warn = " - too big for " + bits + "-bit (" + bottom + " to " + top + ")";
+    status(tag(sel) + " range " + a + " to " + b + (b < a ? " (reversed)" : "") + warn);
+}
 
 function sendsel() {
     if (!ctrls[sel].tpl) { status(tag(sel) + ": no SysEx yet"); return; }

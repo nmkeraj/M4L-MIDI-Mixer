@@ -21,7 +21,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 |---|---|
 | Menu (top right) | Picks the control to edit: E1–E8 are encoders, F1–F8 are faders |
 | Name | Label shown above the control |
-| Min / Max | Value range sent at the bottom and top of the control's travel. Can be negative |
+| From / To | The range the control works in: From = value at the bottom (encoder fully left), To = value at the top. 0–100, 0–127, -99–99 … Set To lower than From to reverse it (127–0). Each control has its own range, saved with the set. The device warns if the range doesn't fit the value format (e.g. over 127 with `xx`) |
 | SysEx box | The template. Type it and press **Enter** |
 | Learn | Press it, move the synth knob through its range, then press Learn again (or wait 2 s) |
 | Send | Sends the selected control's current value |
@@ -43,20 +43,20 @@ Separate tokens with spaces. Case doesn't matter.
 
 Negative values are sent as two's complement in the given width.
 
-Example: `F0 41 10 16 12 04 00 00 25 xx ChckSm F7` with Min 0 and Max 127. With the slider halfway it sends
+Example: `F0 41 10 16 12 04 00 00 25 xx ChckSm F7` with From 0 and To 127. With the slider halfway it sends
 `F0 41 10 16 12 04 00 00 25 40 17 F7` (04+00+00+25+40 = 69h, so the checksum is 80h − 69h = 17h).
 
 Examples (check the addresses in your synth's manual):
 
 ```
-Roland D-110 (DT1):     F0 41 10 16 12 aa aa aa xx ChckSm F7  min 0    max 100
-Korg 03R/W style:       F0 42 30 mm 41 pp pp vl vh F7         min -99  max 99
+Roland D-110 (DT1):     F0 41 10 16 12 aa aa aa xx ChckSm F7  from 0   to 100
+Korg 03R/W style:       F0 42 30 mm 41 pp pp vl vh F7         from -99 to 99
 Yamaha DX/TX style:     F0 43 10 pp pp vv F7
 ```
 
 ## Automation
 
-The 16 controls are Live parameters named **Enc 1–8** and **Fader 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into Min–Max and shows the real value under the control.
+The 16 controls are Live parameters named **Enc 1–8** and **Fader 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into the From–To range and shows the real value under the control.
 
 Moving the controls when the set loads sends nothing. Press **Snap** to send the whole mix to the synth.
 
