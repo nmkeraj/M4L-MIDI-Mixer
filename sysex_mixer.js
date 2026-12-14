@@ -1,7 +1,8 @@
-// sysex_mixer.js  -  v1.0.0 for SysEx_MIDI_Mixer.amxd
-// A SysEx MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
-// 8 encoders + 8 faders. Each control has its own SysEx template; when the control moves
-// (by hand or by Live automation) the template is filled with the value and sent to the synth.
+// sysex_mixer.js  -  v1.1.0 for SysEx_MIDI_Mixer.amxd
+// A MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
+// 8 encoders + 8 faders + 8 switches. Each control has its own message (SysEx, CC, program change,
+// NRPN...); when the control moves (by hand or by Live automation) the message is filled with the
+// value and sent to the synth.
 // Built on the SysEx Dump Send 2.0.0 engine, formerly SysEx Record Send (same js + thin patch structure).
 // Keep this file in the same folder as the .amxd (or freeze the device).
 //
@@ -15,22 +16,31 @@
 //   [             marks where the checksum starts (not a byte)
 // Example, Roland D-110 part 1 level:  F0 41 10 16 12 03 00 0B vv ck F7
 //
-// In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader),
-//      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, learn, sendsel, snap, setrate <ms>, midiin 0/1,
-//      restore <state> (pattr)
-// Out: 0 -> [route status tpltext nametext menu min max last store] (UI)
-//      1 -> [route n0..n15 v0..v15] (strip name and value labels)
+// Messages that are not SysEx start with a channel status byte (80-EF):
+//   B0 07 xx                      volume (CC 7)
+//   C0 xx                         program change
+//   B0 64 02 65 00 26 00 06 xx    RPN coarse tune; running status is allowed (sent as full messages)
+// Ch 1-16 on a control replaces the channel of every status byte; Ch 0 sends them as typed.
+//
+// Switches: From and To different = toggle (off sends From, on sends To).
+//           From = To = one-shot button that sends that value on every press.
+//
+// In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader/switch),
+//      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, chan <0-16>, learn, sendsel, snap,
+//      setrate <ms>, midiin 0/1, restore <state> (pattr)
+// Out: 0 -> [route status tpltext nametext menu min max last store ch] (UI)
+//      1 -> [route n0..n15 v0..v15 t16..t23] (strip name/value labels, switch text and mode)
 //      2 -> [midiout]
-//      3 -> [route 0..15] (move a control, e.g. when the synth sends a matching message)
+//      3 -> [route 0..23] (move a control, e.g. when the synth sends a matching message)
 
 autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v1.0.0";
-var N = 16;                                     // 0-7 encoders, 8-15 faders
+var VERSION = "v1.1.0";
+var N = 24;                                     // 0-7 encoders, 8-15 faders, 16-23 switches
 
-var ctrls = [];                                 // {name, tpl, min, max}
+var ctrls = [];                                 // {name, tpl, min, max, ch}
 var xs = [];                                    // control positions 0..1 (as the Live parameters report them)
 var lastSent = [];                              // last value sent per control (null = never)
 var sel = 0;
@@ -48,6 +58,7 @@ var learning = false, learnMsgs = [];
 var learnTask = new Task(learnIdle, this);
 
 var cur = null, miInSx = false;
+var rs = 0, rbuf = [], rneed = 0;               // channel message being assembled from [midiin]
 var inOn = true;                                // MIDI In switch: off = ignore everything from the synth
 
 for (var c0 = 0; c0 < N; c0++) {
@@ -57,12 +68,15 @@ for (var c0 = 0; c0 < N; c0++) {
 }
 
 // ------------------------------------------------------------------ helpers
-function defCtrl(i) { return { name: (i < 8 ? "Enc " : "Fader ") + ((i % 8) + 1), tpl: "", min: 0, max: 127 }; }
+function defCtrl(i) { return { name: ["Enc ", "Fader ", "Switch "][kind(i)] + ((i % 8) + 1), tpl: "", min: 0, max: 127, ch: 0 }; }
+function kind(i) { return i < 8 ? 0 : (i < 16 ? 1 : 2); }          // 0 encoder, 1 fader, 2 switch
+function isSwitch(i) { return i >= 16; }
+function oneShot(i) { return isSwitch(i) && ctrls[i].min === ctrls[i].max; }
 function ui(kind, text) { outlet(0, [kind].concat(String(text).replace(/^\s+|\s+$/g, "").split(/\s+/))); }
 function status(s) { ui("status", s); post("Mixer: " + s + "\n"); }
 function hx(b) { return (b < 16 ? "0" : "") + b.toString(16).toUpperCase(); }
 function now() { return new Date().getTime(); }
-function tag(i) { return (i < 8 ? "E" : "F") + ((i % 8) + 1); }
+function tag(i) { return ["E", "F", "S"][kind(i)] + ((i % 8) + 1); }
 function head(m, n) {
     var out = [], i;
     for (i = 0; i < m.length && i < n; i++) out.push(hx(m[i]));
@@ -71,38 +85,55 @@ function head(m, n) {
 function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
 // ------------------------------------------------------------------ templates
-// parse "F0 41 10 vv ck F7" -> {toks: [{b: byte} | {t: "vv"}], ckStart: index or -1} or {err}
+// parse "F0 41 10 vv ck F7" or "B0 07 xx" -> {toks: [{b: byte} | {t: "vv"}], ckStart, disp, sysex} or {err}
+// ch 1-16 replaces the channel of every status byte (80-EF)
 var VARS = { vv: "vv", xx: "vv", vh: "vh", vl: "vl", nh: "nh", nl: "nl",
     ck: "ck", cs: "ck", chk: "ck", chks: "ck", chksm: "ck", chcksm: "ck", chksum: "ck", chcksum: "ck",
     cksm: "ck", cksum: "ck", sum: "ck", checksum: "ck" };   // other spellings are kept as typed
 
-function parseTpl(s) {
-    var raw = String(s).replace(/,/g, " ").replace(/\[/g, " [ ").split(/\s+/), toks = [], ckStart = -1, i, t, v;
+function parseTpl(s, ch) {
+    var raw = String(s).replace(/,/g, " ").replace(/\[/g, " [ ").split(/\s+/), toks = [], disp = [], ckStart = -1, i, t, v;
     for (i = 0; i < raw.length; i++) {
         t = raw[i].toLowerCase();
         if (t === "") continue;
-        if (t === "[") { ckStart = toks.length; continue; }
-        if (VARS[t]) { toks.push({ t: VARS[t], s: raw[i] }); continue; }
+        if (t === "[") { ckStart = toks.length; disp.push("["); continue; }
+        if (VARS[t]) { toks.push({ t: VARS[t], s: raw[i] }); disp.push(raw[i]); continue; }
         if (!/^[0-9a-f]{1,2}$/.test(t)) return { err: "'" + raw[i] + "' is not a hex byte or xx/vv/vh/vl/nh/nl/ChckSm" };
         v = parseInt(t, 16);
-        toks.push({ b: v });
+        toks.push({ b: v }); disp.push(hx(v));
     }
     if (toks.length === 0) return { err: "empty" };
-    if (toks[0].b !== 0xF0 || toks[toks.length - 1].b !== 0xF7) return { err: "a SysEx template must start with F0 and end with F7" };
-    for (i = 1; i < toks.length - 1; i++)
-        if (toks[i].b !== undefined && toks[i].b > 0x7F) return { err: "byte " + (i + 1) + " (" + hx(toks[i].b) + ") must be 00-7F" };
-    return { toks: toks, ckStart: ckStart < 0 ? 5 : ckStart };
+    var first = toks[0].b, sysex = first === 0xF0;
+    if (sysex) {
+        if (toks[toks.length - 1].b !== 0xF7) return { err: "a SysEx message must end with F7" };
+        for (i = 1; i < toks.length - 1; i++)
+            if (toks[i].b !== undefined && toks[i].b > 0x7F) return { err: "byte " + (i + 1) + " (" + hx(toks[i].b) + ") must be 00-7F" };
+    } else {
+        if (first === undefined || first < 0x80 || first > 0xEF) return { err: "start with F0 (SysEx) or a status byte 80-EF (B0 = CC, C0 = program...)" };
+        var ex = [], st = 0, cnt = 0, need = 0;   // expand running status into full messages
+        for (i = 0; i < toks.length; i++) {
+            t = toks[i];
+            if (t.t === "ck") return { err: "ChckSm only works in SysEx" };
+            if (t.b !== undefined && t.b >= 0x80) {
+                if (t.b > 0xEF) return { err: hx(t.b) + " can only start a SysEx message" };
+                if (st && cnt < need) return { err: "the " + hx(st) + " message before " + hx(t.b) + " is incomplete" };
+                st = t.b; cnt = 0; need = ((st & 0xF0) === 0xC0 || (st & 0xF0) === 0xD0) ? 1 : 2;
+                ex.push({ b: st });
+                continue;
+            }
+            if (cnt === need) { ex.push({ b: st }); cnt = 0; }          // running status: repeat the status byte
+            ex.push(t); cnt++;
+        }
+        if (cnt < need) return { err: "the " + hx(st) + " message is incomplete (needs " + need + " data bytes)" };
+        toks = ex;
+    }
+    if (ch >= 1 && ch <= 16)
+        for (i = 0; i < toks.length; i++)
+            if (toks[i].b !== undefined && toks[i].b >= 0x80 && toks[i].b <= 0xEF) toks[i] = { b: (toks[i].b & 0xF0) | (ch - 1) };
+    return { toks: toks, ckStart: ckStart < 0 ? 5 : ckStart, disp: disp.join(" "), sysex: sysex };
 }
 
-function tplText(p) {                           // tokens -> tidy text
-    var out = [], i;
-    for (i = 0; i < p.toks.length; i++) {
-        if (i === p.ckStart && hasCk(p) && p.ckStart !== 5) out.push("[");
-        out.push(p.toks[i].t ? (p.toks[i].s || p.toks[i].t) : hx(p.toks[i].b));
-    }
-    return out.join(" ");
-}
-function hasCk(p) { for (var i = 0; i < p.toks.length; i++) if (p.toks[i].t === "ck") return true; return false; }
+function tplText(p) { return p.disp; }          // tidy text, as typed (running status kept)
 
 function build(p, v) {                          // fill a parsed template with value v (may be negative)
     var u14 = v & 0x3FFF, u7 = v & 0x7F, u8 = v & 0xFF, m = [], i, t, sum;
@@ -162,7 +193,14 @@ function posOf(i, v) {
 
 // ------------------------------------------------------------------ UI
 function showStrip(i) {
-    outlet(1, ["n" + i].concat(String(ctrls[i].name || " ").split(" ")));
+    var nm = String(ctrls[i].name || " ").split(" ");
+    if (isSwitch(i)) {                          // the name is the button text; From = To makes it a one-shot button
+        outlet(1, ["t" + i, "text"].concat(nm));
+        outlet(1, ["t" + i, "texton"].concat(nm));
+        outlet(1, ["t" + i, "mode", oneShot(i) ? 0 : 1]);
+        return;
+    }
+    outlet(1, ["n" + i].concat(nm));
     outlet(1, ["v" + i, ctrls[i].tpl ? valueOf(i) : "-"]);
 }
 
@@ -179,6 +217,7 @@ function showSel() {
     else outlet(0, ["tpltext", "set"]);
     outlet(0, ["min", "set", c.min]);
     outlet(0, ["max", "set", c.max]);
+    outlet(0, ["ch", "set", c.ch]);
     outlet(0, ["menu", "set", sel]);
 }
 
@@ -209,6 +248,7 @@ function restore() {
         if (typeof d.tpl === "string") c.tpl = d.tpl;
         if (typeof d.min === "number") c.min = d.min;
         if (typeof d.max === "number") c.max = d.max;
+        if (typeof d.ch === "number") c.ch = clip(d.ch | 0, 0, 16);
         ctrls[i] = c;
         lastSent[i] = null;
     }
@@ -220,7 +260,7 @@ function restore() {
 function init() {
     ready = true;
     showAll();
-    status("SysEx Mixer " + VERSION + " ready - pick a control, type its SysEx");
+    status("MIDI Mixer " + VERSION + " ready - pick a control, type its message");
 }
 
 function setrate(v) { rate = clip(Math.round(v), 0, 1000); }
@@ -233,11 +273,19 @@ function midiin(v) {                            // MIDI In switch
 }
 
 // ------------------------------------------------------------------ controls
-function p(i, x) {                              // an encoder or fader moved (hand or automation)
+function p(i, x) {                              // a control moved (hand or automation)
     i = i | 0;
     if (i < 0 || i >= N) return;
+    if (isSwitch(i)) {
+        if (oneShot(i)) {                       // button: send on every press, nothing on release
+            if (+x > 0 && ready && ctrls[i].tpl) { xs[i] = 1; sendCtrl(i, true); }
+            return;
+        }
+        x = +x >= 0.5 ? 1 : 0;
+    }
     xs[i] = clip(+x, 0, 1);
     if (!ready) return;
+    if (isSwitch(i)) { if (ctrls[i].tpl && valueOf(i) !== lastSent[i]) queue(i); return; }
     var v = valueOf(i);
     outlet(1, ["v" + i, ctrls[i].tpl ? v : "-"]);
     if (!ctrls[i].tpl) return;
@@ -264,7 +312,7 @@ function flush() {
 function sendCtrl(i, force) {
     var c = ctrls[i];
     if (!c.tpl) return false;
-    var pr = parseTpl(c.tpl);
+    var pr = parseTpl(c.tpl, c.ch);
     if (pr.err) { status(tag(i) + ": " + pr.err); return false; }
     var v = valueOf(i);
     if (!force && v === lastSent[i]) return false;
@@ -280,7 +328,7 @@ function select(i) {
     sel = clip(i | 0, 0, N - 1);
     showSel();
     var c = ctrls[sel];
-    status(tag(sel) + " " + c.name + (c.tpl ? "" : " - type its SysEx (vv = value) and press Enter"));
+    status(tag(sel) + " " + c.name + (c.tpl ? "" : " - type its message (xx = value) and press Enter"));
     store();
 }
 
@@ -298,17 +346,17 @@ function tpl() {
     if (t === "") {
         c.tpl = ""; lastSent[sel] = null;
         showStrip(sel); store();
-        status(tag(sel) + ": SysEx cleared");
+        status(tag(sel) + ": message cleared");
         return;
     }
-    var pr = parseTpl(t);
+    var pr = parseTpl(t, c.ch);
     if (pr.err) { status(tag(sel) + ": " + pr.err); return; }
     c.tpl = tplText(pr);
     lastSent[sel] = null;
     showSel(); showStrip(sel); store();
     var vars = 0;
     for (var i = 0; i < pr.toks.length; i++) if (pr.toks[i].t && pr.toks[i].t !== "ck") vars++;
-    status(tag(sel) + ": SysEx set (" + pr.toks.length + " bytes)" + (vars ? "" : " - no vv in it, it sends the same bytes"));
+    status(tag(sel) + ": " + (pr.sysex ? "SysEx" : "message") + " set (" + pr.toks.length + " bytes)" + (vars ? "" : " - no xx in it, it sends the same bytes"));
 }
 
 // Min = value at the bottom of the control, Max = value at the top. Max below Min reverses it (127 to 0).
@@ -316,7 +364,7 @@ function min(v) { setRange(Math.round(v), ctrls[sel].max); }
 function max(v) { setRange(ctrls[sel].min, Math.round(v)); }
 
 function bitsOf(tpl) {                          // how many bits the template's value tokens hold
-    var pr = parseTpl(tpl), bits = 7, i;
+    var pr = parseTpl(tpl, 0), bits = 7, i;
     if (pr.err) return 7;
     for (i = 0; i < pr.toks.length; i++) { if (pr.toks[i].t === "vh") bits = 14; else if (pr.toks[i].t === "nh" && bits < 14) bits = 8; }
     return bits;
@@ -328,22 +376,32 @@ function setRange(a, b) {
     lastSent[sel] = null;
     outlet(0, ["min", "set", a]); outlet(0, ["max", "set", b]);
     showStrip(sel); store();
+    if (isSwitch(sel)) { status(tag(sel) + (a === b ? " one-shot button: sends " + a + " on every press" : " switch: off sends " + a + ", on sends " + b)); return; }
     var lo = Math.min(a, b), hi = Math.max(a, b), bits = bitsOf(c.tpl), warn = "";
     var top = lo < 0 ? (1 << (bits - 1)) - 1 : (1 << bits) - 1, bottom = lo < 0 ? -(1 << (bits - 1)) : 0;
     if (c.tpl && (hi > top || lo < bottom)) warn = " - too big for " + bits + "-bit (" + bottom + " to " + top + ")";
     status(tag(sel) + " range " + a + " to " + b + (b < a ? " (reversed)" : "") + warn);
 }
 
+function chan(v) {                             // 0 = status bytes as typed, 1-16 = this channel
+    var c = ctrls[sel];
+    c.ch = clip(Math.round(v), 0, 16);
+    lastSent[sel] = null;
+    outlet(0, ["ch", "set", c.ch]);
+    store();
+    status(tag(sel) + (c.ch ? " sends on channel " + c.ch : " sends the status bytes as typed"));
+}
+
 function sendsel() {
-    if (!ctrls[sel].tpl) { status(tag(sel) + ": no SysEx yet"); return; }
+    if (!ctrls[sel].tpl) { status(tag(sel) + ": no message yet"); return; }
     if (sendCtrl(sel, true)) status(tag(sel) + " sent: " + valueOf(sel));
 }
 
 function snap() {                               // send every control, one message every "rate" ms
     if (snapping) { snapping = false; snapTask.cancel(); status("Snapshot stopped"); return; }
     snapList = [];
-    for (var i = 0; i < N; i++) if (ctrls[i].tpl) snapList.push(i);
-    if (snapList.length === 0) { status("No control has a SysEx yet"); return; }
+    for (var i = 0; i < N; i++) if (ctrls[i].tpl && !oneShot(i)) snapList.push(i);     // buttons are actions, not settings
+    if (snapList.length === 0) { status("No control has a message yet"); return; }
     snapping = true;
     status("Snapshot: sending " + snapList.length + " controls...");
     snapStep();
@@ -370,6 +428,19 @@ function rx(b) {                                // [midiin]: notes/CCs pass thro
         miInSx = false;
     }
     outlet(2, b);
+    // assemble channel messages (running status too) for Follow and Learn
+    if (b >= 0x80 && b <= 0xEF) { rs = b; rbuf = [b]; rneed = ((b & 0xF0) === 0xC0 || (b & 0xF0) === 0xD0) ? 1 : 2; return; }
+    if (b >= 0xF0) { rs = 0; rbuf = []; return; }
+    if (!rs) return;
+    if (rbuf.length === 0) rbuf = [rs];
+    rbuf.push(b);
+    if (rbuf.length === rneed + 1) { gotShort(rbuf); rbuf = []; }
+}
+
+function gotShort(m) {                          // a complete channel message from the synth / keyboard
+    var type = m[0] & 0xF0;
+    if (learning) { if (type >= 0xB0) learnAdd(m); return; }   // CC, program, aftertouch, pitch bend (not notes)
+    if (follow(m)) ui("last", "In: " + head(m, 14));
 }
 
 function feed(b) {
@@ -380,32 +451,37 @@ function feed(b) {
     cur = null;
 }
 
+function learnAdd(m) {
+    learnMsgs.push(m);
+    if (learnMsgs.length > 400) learnMsgs.shift();
+    ui("last", "Learn: " + learnMsgs.length + " msgs  " + head(m, 12));
+    learnTask.cancel();
+    learnTask.schedule(2000);
+}
+
 function gotMsg(m) {
-    if (learning) {
-        learnMsgs.push(m);
-        if (learnMsgs.length > 400) learnMsgs.shift();
-        ui("last", "Learn: " + learnMsgs.length + " msgs  " + head(m, 12));
-        learnTask.cancel();
-        learnTask.schedule(2000);
-        return;
-    }
+    if (learning) { learnAdd(m); return; }
     ui("last", "In: " + head(m, 14) + " (" + m.length + ")");
     follow(m);
 }
 
-function follow(m) {                            // a synth knob sent a message one of our controls sends: move it
+function follow(m) {                            // the synth sent a message one of our controls sends: move it
+    var hit = false;
     for (var i = 0; i < N; i++) {
         var c = ctrls[i];
-        if (!c.tpl) continue;
-        var pr = parseTpl(c.tpl);
+        if (!c.tpl || oneShot(i)) continue;
+        var pr = parseTpl(c.tpl, c.ch);
         if (pr.err) continue;
         var v = decode(pr, m, c);
         if (v === null) continue;
-        lastSent[i] = v;                        // so moving the control does not send it straight back
+        hit = true;
         xs[i] = posOf(i, v);
-        outlet(1, ["v" + i, v]);
+        if (isSwitch(i)) { xs[i] = xs[i] >= 0.5 ? 1 : 0; v = valueOf(i); }
+        else outlet(1, ["v" + i, v]);
+        lastSent[i] = v;                        // so moving the control does not send it straight back
         outlet(3, [i, xs[i]]);                  // the control outputs -> Live records it when arming automation
     }
+    return hit;
 }
 
 // ------------------------------------------------------------------ Learn
@@ -415,7 +491,7 @@ function learn() {
     if (learning) { finishLearn(); return; }
     if (!inOn) { status("LEARN needs MIDI In - turn it on first"); return; }
     learning = true; learnMsgs = [];
-    status("LEARN " + tag(sel) + ": move the synth knob, then press Learn again");
+    status("LEARN " + tag(sel) + ": move the synth knob (SysEx or CC), then press Learn again");
 }
 
 function learnIdle() {
@@ -425,7 +501,8 @@ function learnIdle() {
 function groupOf(msgs) {                        // the most common kind of message (same length + header)
     var groups = {}, best = null, i, k;
     for (i = 0; i < msgs.length; i++) {
-        k = msgs[i].length + ":" + head(msgs[i], 4);
+        var m = msgs[i];                        // SysEx: length + header; CC: status + number; others: status
+        k = m.length + ":" + head(m, m[0] === 0xF0 ? 4 : ((m[0] & 0xF0) === 0xB0 ? 2 : 1));
         (groups[k] = groups[k] || []).push(msgs[i]);
         if (!best || groups[k].length > groups[best].length) best = k;
     }
@@ -459,9 +536,10 @@ function finishLearn() {
     var L = g[0].length, last = g[g.length - 1], changes = [], i, j, ck = -1;
     for (j = 0; j < L; j++) changes[j] = 0;
     for (i = 1; i < g.length; i++) for (j = 0; j < L; j++) if (g[i][j] !== g[i - 1][j]) changes[j]++;
-    if (g[0][1] === 0x41 && changes[L - 2] > 0 && rolandOk(g, 5)) ck = L - 2;
+    var sysex = g[0][0] === 0xF0;
+    if (sysex && g[0][1] === 0x41 && changes[L - 2] > 0 && rolandOk(g, 5)) ck = L - 2;
     var pos = [];
-    for (j = 1; j < L - 1; j++) if (changes[j] > 0 && j !== ck) pos.push(j);
+    for (j = 1; j < (sysex ? L - 1 : L); j++) if (changes[j] > 0 && j !== ck) pos.push(j);
     if (pos.length === 0) { status("LEARN: no value byte found"); return; }
     var toks = [], warn = "";
     for (j = 0; j < L; j++) toks.push(hx(last[j]));
@@ -471,6 +549,7 @@ function finishLearn() {
         var a = pos[0], b = pos[1], lo, hi, small = true;
         if (pos.length === 2) {
             lo = changes[b] >= changes[a] ? b : a;      // the byte that changes most is the low part
+            if (!sysex) lo = a;                         // channel messages (pitch bend): LSB comes first
             hi = lo === a ? b : a;
             for (i = 0; i < g.length; i++) if (g[i][lo] > 15 || g[i][hi] > 15) small = false;
             toks[hi] = small ? "nh" : "vh";
@@ -482,7 +561,8 @@ function finishLearn() {
             warn = " - " + pos.length + " bytes changed, check it";
         }
     }
-    var c = ctrls[sel], pr = parseTpl(toks.join(" "));
+    var c = ctrls[sel], pr = parseTpl(toks.join(" "), 0);
+    if (pr.err) { status("LEARN: " + pr.err); return; }
     c.tpl = tplText(pr);
     // range = what the knob sent
     var probe = { min: 0, max: 0 }, lo2 = null, hi2 = null, v, signed = false;
@@ -495,7 +575,7 @@ function finishLearn() {
     if (pr.toks.length && hi2 !== null) {
         var bits = 7;
         for (i = 0; i < pr.toks.length; i++) { if (pr.toks[i].t === "vh") bits = 14; else if (pr.toks[i].t === "nh" && bits < 14) bits = 8; }
-        if (bits === 14 && hi2 > 8191) {         // two's complement negatives (Korg style)
+        if (sysex && bits === 14 && hi2 > 8191) {   // two's complement negatives (Korg style SysEx)
             lo2 = null; hi2 = null; signed = true;
             for (i = 0; i < g.length; i++) {
                 v = decode(pr, g[i], probe);
@@ -504,7 +584,7 @@ function finishLearn() {
                 if (hi2 === null || v > hi2) hi2 = v;
             }
         }
-        if (hi2 > lo2) { c.min = lo2; c.max = hi2; }
+        if (hi2 > lo2 && !(isSwitch(sel) && oneShot(sel))) { c.min = lo2; c.max = hi2; }
     }
     lastSent[sel] = null;
     showSel(); showStrip(sel); store();
