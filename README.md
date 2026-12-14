@@ -1,4 +1,4 @@
-# SysEx MIDI Mixer 1.4.0 (Max for Live)
+# SysEx MIDI Mixer 1.5.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the old Atari Cubase MIDI Mixer: SysEx, CCs, program changes and NRPNs.
 Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmkeraj/M4L-Ableton-SysEx`), with the same "thin patch + js engine + build script" structure.
@@ -8,6 +8,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 - **Messages:** SysEx (`F0 … F7`) or channel messages: CC `B0 07 xx`, program change `C0 xx`, RPN/NRPN strings (running status allowed).
 - **Switches** work like the Cubase ones: From ≠ To is a toggle (off sends From, on sends To); From = To is a one-shot button.
 - **Bit-mask switches:** several switches share one byte, each switch sets its own bit (e.g. Roland D-110 partial mute: 4 switches, 1 2 4 8).
+- **Master groups** like Cubase's: one control moves a whole group, in **Link** mode (all go where the master goes) or **Prop** mode (they keep their spacing). Members can be reversed.
 - **Import Cubase maps:** loads an Atari Cubase MIDI Mixer map (`.mix`) and spreads its controls over pages of 24, chosen from the Page menu.
 - **8 preset slots** (like Cubase snapshots): store the values of every control, recall them with one click.
 - **Learn:** move a knob on the synth (SysEx or CC) and the device works out the message, value byte(s), checksum and range by itself.
@@ -36,6 +37,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | Snap | Sends every control (one-shot buttons excepted), one message every *Rate* ms, to recall the whole mix on the synth. Press again to stop |
 | Import map | Opens an Atari Cubase MIDI Mixer map (`.mix`, e.g. from the `Atari` folder in this repo) and spreads its controls over **pages**. See *Importing Cubase maps* |
 | Page | Picks a page of the imported map. Each page keeps its own messages, values and presets |
+| Master group (sel.): Grp, Rev, mode menu | The selected control's master group, as in Cubase's Master section. **Grp** 1–127 puts it in a group (0 = none). The menu makes it the group's **Link master** or **Prop master** (one master per group; choosing a new one makes the old one a member). **Rev** on a member makes it move the opposite way. See *Master groups* |
 | Store, 1–8 | Preset slots. **Store**, then a slot, keeps every control's current value there (a stored slot shows `*`). Clicking a slot recalls it: the controls move, and the mix is sent one message every *Rate* ms. The last recalled slot stays lit. One-shot buttons are not stored. Presets are saved with the Live set; the slots are Live parameters, so a recall can be automated |
 | On Play | When on, the mix is sent (as with Snap) each time Live starts playing from the start of the song (song position under half a beat). Starting in the middle of the song sends nothing. It does what the Cubase manual suggests by placing setup SysEx in a count-in before the song. Saved with the set |
 | MIDI In | On (default): notes and CCs pass through, and incoming SysEx and CCs drive Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
@@ -92,6 +94,23 @@ With S1 and S3 on, the byte is 1 + 4 = 05. A switch only changes its own bit, an
 
 Bit-mask switches are not a Cubase feature, so Import never creates them. The D-110 map's own Solo switches are plain toggles (see *Importing Cubase maps*). To get per-partial on/off instead, change their messages to `bit` as above.
 
+## Master groups
+
+As in the Cubase MIDI Mixer (handbook, 12.15.1), a master control moves the other controls of its group. Example, a master volume for parts 1–8:
+
+1. Give F1–F8 the message `B0 07 xx`, Ch 1–8, and **Grp 1**.
+2. Give E8 (or any free control) Grp 1 and choose **Link master** or **Prop master**. Its message can be empty: then it only moves the others. Give it a message too, and it also sends that.
+
+| Mode | What the members do when the master moves |
+|---|---|
+| **Link** | Go to the master's position, all together (with **Rev**: the mirror position) |
+| **Prop** | Move by the same amount as the master and keep their spacing. They stop at the top and the bottom, but while you keep moving the master they remember where they were: pull it back and the old spacing returns. After a pause (0.6 s) or when you move a member by hand, the spacing is taken from where the controls are now |
+
+- Every member that moves sends its own message, paced by Rate ms.
+- Automating the master moves the members. With automation arm on, Live records the members' movements as well. If a member already has its own automation, Live may treat the master's move as a manual override.
+- A preset recall, a page change, or the synth moving the master (Follow) doesn't drag the group: each control goes to its own value.
+- Switches can be members (on above half way). One-shot buttons can't be in a group.
+
 ## Importing Cubase maps
 
 **Import map** reads the mixer maps of the Atari Cubase MIDI Mixer (`.mix`, the `S400` format). About 130 maps are in `Atari/Atari-Cubase-Mixer-Maps.zip`, for example `roland/d110tone.mix` (a D-110 tone editor with 98 controls).
@@ -103,6 +122,7 @@ Bit-mask switches are not a Cubase feature, so Import never creates them. The D-
 - The controls start at the values stored in the map. Nothing is sent when you import or change pages: press **Snap** to send the page.
 - If you had controls set up, they are kept as the page **Before import**.
 - The pages are saved with the Live set. Each page keeps its own edits, values and presets.
+- Master groups in maps are not imported yet: the bytes that hold them still need checking against maps saved from Cubase.
 - Live automation belongs to the control (Enc 1, Fader 3 …), not to the page. Changing pages while automation plays sends that automation to the new page's messages.
 
 ## Automation
@@ -129,4 +149,5 @@ The js engine was tested outside Max (message filling, Roland checksum, 14-bit s
 - The ID box shows and takes hex (number box `format` Hex).
 - The switches change between toggle and button when From = To (the device sends `mode 0/1` to the `live.text`), and show the name you type.
 - Import map: the file dialog (`opendialog`) shows .mix files, and `js` reads them (the `File` object, `readbytes`). The Page menu fills in and the controls move to the map's values. Tested outside Max on all 130 maps in the zip.
+- Master groups: Grp box, Rev and the mode menu show the selected control's settings, and moving a Link or Prop master moves its group in Live (the members are moved through their Live parameters).
 - Bit-mask switches: with the four switches above, each one turns its own D-110 partial on and off without changing the others.

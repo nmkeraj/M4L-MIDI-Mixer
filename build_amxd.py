@@ -179,15 +179,27 @@ ipl = obj("prepend loadmap", 2700, 490); line(imb,0,irb); line(irb,0,iod); line(
 comment("Page", 2850, 400, [IX, 24, 30, 16], fontsize=9.0)
 pgm = ui("umenu", 2850, 430, [IX, 40, 100, 20], 3, ["int", "", ""], items=["(no map)"], fontsize=9.0)
 ppg = obj("prepend page", 2850, 460); line(pgm,0,ppg); line(ppg,0,js)
-mapn = comment("Import a Cubase .mix map", 2850, 490, [IX, 62, 100, 40], fontsize=9.0)
+mapn = comment("Import a Cubase .mix map", 2850, 490, [IX, 62, 100, 28], fontsize=9.0)
 
-r = obj("route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname", 900, 800, nout=15)
+# ---------------------------------------------------------------- master group of the selected control (Cubase "Master")
+comment("Master group (sel.)", 3000, 400, [IX, 90, 100, 16], fontsize=9.0)
+comment("Grp", 3000, 430, [IX, 110, 22, 16], fontsize=9.0)
+ngrp = ui("number", 3000, 460, [IX + 22, 108, 32, 18], 2, ["", "bang"], minimum=0, maximum=127, fontsize=9.0)
+pgrp = obj("prepend group", 3000, 490); line(ngrp,0,pgrp); line(pgrp,0,js)
+grv = ui("live.text", 3150, 430, [IX + 58, 108, 42, 18], 2, ["", "float"], text="Rev", texton="Rev", mode=1, fontsize=9.0,
+         **param("Group Reverse", parameter_invisible=2))
+pgrv = obj("prepend grprev", 3150, 460); line(grv,0,pgrv); line(pgrv,0,js)
+mmu = ui("umenu", 3300, 430, [IX, 130, 100, 20], 3, ["int", "", ""], items=["No", "master", ",", "Link", "master", ",", "Prop", "master"], fontsize=9.0)
+pmm = obj("prepend mastermode", 3300, 460); line(mmu,0,pmm); line(pmm,0,js)
+
+r = obj("route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname grp mmode grev", 900, 800, nout=18)
 line(js, 0, r)
 p1 = obj("prepend set", 900, 830); line(r,0,p1); line(p1,0,st)
 line(r,1,tte); line(r,2,nte); line(r,3,menu); line(r,4,nmin); line(r,5,nmax)
 p6 = obj("prepend set", 1100, 830); line(r,6,p6); line(p6,0,last)
 line(r,7,pt); line(r,8,nch); line(r,9,nid_); line(r,10,gst); line(r,11,stb); line(r,12,pgm)
 pmn = obj("prepend set", 2850, 830); line(r,13,pmn); line(pmn,0,mapn)
+line(r,14,ngrp); line(r,15,mmu); line(r,16,grv)
 
 DEVW = IX + 104
 patcher = {"patcher": {"fileversion": 1,

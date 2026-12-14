@@ -1,4 +1,4 @@
-// sysex_mixer.js  -  v1.4.0 for SysEx_MIDI_Mixer.amxd
+// sysex_mixer.js  -  v1.5.0 for SysEx_MIDI_Mixer.amxd
 // A MIDI mixer in the spirit of the old Atari Cubase MIDI Mixer:
 // 8 encoders + 8 faders + 8 switches. Each control has its own message (SysEx, CC, program change,
 // NRPN...); when the control moves (by hand or by Live automation) the message is filled with the
@@ -34,6 +34,11 @@
 //           From = To = one-shot button that sends that value on every press.
 //           With "bit" in the message: bit-mask switch (see above).
 //
+// Master groups (as in Cubase): give controls the same Group (1-127). One of them can be the group's master:
+//   Link = every member goes where the master goes;  Prop = members keep their distances from each other
+//   while the master moves them up and down. Rev on a member = it moves the opposite way.
+//   The master sends its own message too (leave its message empty for a master that only moves the others).
+//
 // Import: Import map reads an Atari Cubase MIDI Mixer map (.mix): its controls are spread over pages of
 //         8 encoders + 8 faders + 8 switches; the Page menu picks one. Each page keeps its own
 //         messages, values and presets.
@@ -41,9 +46,9 @@
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <ctrl> <0..1> (encoder/fader/switch),
 //      select <ctrl>, name <text>, tpl <text>, min <n>, max <n>, chan <0-16>, learn, sendsel, snap,
 //      setrate <ms>, midiin 0/1, devid <0-127>, autosnap 0/1, playing 0/1, songtime <beats>,
-//      slot <0-7> <value>, storemode 0/1, loadmap <path>, page <n>,
+//      slot <0-7> <value>, storemode 0/1, loadmap <path>, page <n>, group <0-127>, mastermode <0-2>, grprev 0/1,
 //      restore <state> (pattr)
-// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname]
+// Out: 0 -> [route status tpltext nametext menu min max last store ch id gettime storebtn pages mapname grp mmode grev]
 //      1 -> [route n0..n15 v0..v15 t16..t23 s0..s7] (labels, switch text/mode, preset slot text/light)
 //      2 -> [midiout]
 //      3 -> [route 0..23] (move a control, e.g. when the synth sends a matching message)
@@ -52,7 +57,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v1.4.0";
+var VERSION = "v1.5.0";
 var N = 24;                                     // 0-7 encoders, 8-15 faders, 16-23 switches
 
 var ctrls = [];                                 // {name, tpl, min, max, ch}
@@ -66,6 +71,8 @@ var devId = 0x10;                               // the ID token: Roland default 
 var autoSnap = false;                           // send the mix (Snap) when Live starts playing from the start
 var NP = 8, presets = [], activeSlot = -1;      // presets[k] = [value per control] or null
 var storeMode = false;                          // Store pressed: the next slot click stores
+var quiet = false;                              // true while the device itself moves controls (no master groups)
+var propBase = {}, propTime = {};               // Prop master groups: positions when the master started moving
 var mapName = "", mapPages = [], curPage = -1;  // imported Cubase map: pages of {t, c, x, p, a}
 for (var p0 = 0; p0 < NP; p0++) presets.push(null);
 
@@ -89,7 +96,7 @@ for (var c0 = 0; c0 < N; c0++) {
 }
 
 // ------------------------------------------------------------------ helpers
-function defCtrl(i) { return { name: ["Enc ", "Fader ", "Switch "][kind(i)] + ((i % 8) + 1), tpl: "", min: 0, max: 127, ch: 0 }; }
+function defCtrl(i) { return { name: ["Enc ", "Fader ", "Switch "][kind(i)] + ((i % 8) + 1), tpl: "", min: 0, max: 127, ch: 0, grp: 0, mm: 0, rev: 0 }; }
 function kind(i) { return i < 8 ? 0 : (i < 16 ? 1 : 2); }          // 0 encoder, 1 fader, 2 switch
 function isSwitch(i) { return i >= 16; }
 function oneShot(i) { return isSwitch(i) && ctrls[i].min === ctrls[i].max; }
@@ -268,6 +275,9 @@ function showSel() {
     outlet(0, ["min", "set", c.min]);
     outlet(0, ["max", "set", c.max]);
     outlet(0, ["ch", "set", c.ch]);
+    outlet(0, ["grp", "set", c.grp]);
+    outlet(0, ["mmode", "set", c.mm]);
+    outlet(0, ["grev", "set", c.rev ? 1 : 0]);
     outlet(0, ["menu", "set", sel]);
 }
 
@@ -321,7 +331,7 @@ function packPages(pages) {
     var r = [], k, i, c, cc;
     for (k = 0; k < pages.length; k++) {
         cc = [];
-        for (i = 0; i < N; i++) { c = pages[k].c[i]; cc.push(c && c.tpl ? [c.name, c.tpl, c.min, c.max, c.ch] : 0); }
+        for (i = 0; i < N; i++) { c = pages[k].c[i]; cc.push(c && (c.tpl || c.grp) ? [c.name, c.tpl, c.min, c.max, c.ch].concat(c.grp ? [c.grp, c.mm || 0, c.rev || 0] : []) : 0); }
         r.push({ t: pages[k].t, c: cc, x: pages[k].x, p: pages[k].p, a: pages[k].a });
     }
     return r;
@@ -330,7 +340,7 @@ function unpackPages(g) {
     var r = [], k, i, c, cc;
     for (k = 0; k < g.length; k++) {
         cc = [];
-        for (i = 0; i < N; i++) { c = g[k].c && g[k].c[i]; cc.push(c && c.length ? { name: c[0], tpl: c[1], min: c[2], max: c[3], ch: c[4] } : null); }
+        for (i = 0; i < N; i++) { c = g[k].c && g[k].c[i]; cc.push(c && c.length ? { name: c[0], tpl: c[1], min: c[2], max: c[3], ch: c[4], grp: c[5] || 0, mm: c[6] || 0, rev: c[7] || 0 } : null); }
         r.push({ t: String(g[k].t), c: cc, x: g[k].x || [], p: g[k].p || [], a: typeof g[k].a === "number" ? g[k].a : -1 });
     }
     return r;
@@ -344,6 +354,9 @@ function cleanCtrl(d, i) {                      // a stored control -> a valid o
     if (typeof d.min === "number") c.min = d.min;
     if (typeof d.max === "number") c.max = d.max;
     if (typeof d.ch === "number") c.ch = clip(d.ch | 0, 0, 16);
+    if (typeof d.grp === "number") c.grp = clip(d.grp | 0, 0, 127);
+    if (typeof d.mm === "number") c.mm = clip(d.mm | 0, 0, 2);
+    if (d.rev) c.rev = 1;
     return c;
 }
 
@@ -375,8 +388,13 @@ function p(i, x) {                              // a control moved (hand or auto
         }
         x = +x >= 0.5 ? 1 : 0;
     }
+    var old = xs[i];
     xs[i] = clip(+x, 0, 1);
     if (!ready) return;
+    if (!quiet) {
+        if (isMaster(i)) drive(i, old);
+        else if (ctrls[i].grp) propBase[ctrls[i].grp] = null;     // a member moved by itself: Prop starts from here
+    }
     if (isSwitch(i)) { if (ctrls[i].tpl && sendValue(i) !== lastSent[i]) queue(i); return; }
     var v = valueOf(i);
     outlet(1, ["v" + i, ctrls[i].tpl ? v : "-"]);
@@ -544,6 +562,78 @@ function snapStep() {
     snapTask.schedule(Math.max(rate, 10));
 }
 
+// ------------------------------------------------------------------ master groups (Cubase: Master Mode No / Link / Prop)
+function isMaster(i) { var c = ctrls[i]; return c.grp > 0 && c.mm > 0 && !oneShot(i); }
+function membersOf(g, m) {                      // the controls of group g, the master m excepted
+    var r = [], i;
+    for (i = 0; i < N; i++) if (i !== m && ctrls[i].grp === g && !ctrls[i].mm && !oneShot(i)) r.push(i);
+    return r;
+}
+function masterOf(g) { for (var i = 0; i < N; i++) if (ctrls[i].grp === g && isMaster(i)) return i; return -1; }
+
+function drive(m, old) {                        // the master m moved from old to xs[m]: move its group
+    var g = ctrls[m].grp, mem = membersOf(g, m), k, j, t, d = xs[m] - old;
+    if (mem.length === 0) return;
+    if (ctrls[m].mm === 2) {                    // Prop: start from where everything was when the master started moving
+        if (!propBase[g] || now() - (propTime[g] || 0) > 600) {
+            propBase[g] = { m0: old, x: {} };
+            for (k = 0; k < mem.length; k++) propBase[g].x[mem[k]] = xs[mem[k]];
+        }
+        propTime[g] = now();
+        d = xs[m] - propBase[g].m0;
+    }
+    quiet = true;
+    for (k = 0; k < mem.length; k++) {
+        j = mem[k];
+        if (ctrls[m].mm === 1) t = ctrls[j].rev ? 1 - xs[m] : xs[m];                 // Link: where the master is
+        else {                                                                         // Prop: the master's move, added
+            var b = propBase[g].x[j];
+            if (b === undefined) b = propBase[g].x[j] = xs[j];
+            t = clip(b + (ctrls[j].rev ? -d : d), 0, 1);
+        }
+        if (Math.abs(t - xs[j]) < 1e-9) continue;
+        outlet(3, [j, t]);                      // the control outputs -> p() sends its message (and Live can record it)
+    }
+    quiet = false;
+}
+
+function group(v) {                             // Group box: 0 = none, 1-127
+    var c = ctrls[sel], g = clip(Math.round(v), 0, 127);
+    c.grp = g;
+    if (!g) c.mm = 0;
+    else if (c.mm) { var o = masterOf(g); if (o >= 0 && o !== sel) { c.mm = 0; } }
+    propBase = {};
+    showSel(); store();
+    groupStatus();
+}
+
+function mastermode(v) {                        // Mode menu: 0 No (member), 1 Link master, 2 Prop master
+    var c = ctrls[sel], mm = clip(v | 0, 0, 2), note = "";
+    if (mm && oneShot(sel)) { status(tag(sel) + ": a one-shot button can't be a master"); showSel(); return; }
+    if (mm && !c.grp) { status(tag(sel) + ": set a Group (1-127) first, then make it the master"); showSel(); return; }
+    if (mm) {
+        var o = masterOf(c.grp);
+        if (o >= 0 && o !== sel) { ctrls[o].mm = 0; note = " (" + tag(o) + " is now a member)"; }
+    }
+    c.mm = mm; propBase = {};
+    showSel(); store();
+    groupStatus(note);
+}
+
+function grprev(v) {                            // Rev box: this member moves the opposite way to its master
+    ctrls[sel].rev = +v ? 1 : 0;
+    store();
+    groupStatus();
+}
+
+function groupStatus(note) {
+    var c = ctrls[sel];
+    if (!c.grp) { status(tag(sel) + ": no master group"); return; }
+    var m = masterOf(c.grp), n = membersOf(c.grp, m).length;
+    if (c.mm) status(tag(sel) + " is the " + (c.mm === 1 ? "Link" : "Prop") + " master of group " + c.grp + " (" + n + " member" + (n === 1 ? "" : "s") + ")" + (note || ""));
+    else status(tag(sel) + " in group " + c.grp + (m >= 0 ? ", master " + tag(m) + " " + (ctrls[m].mm === 1 ? "Link" : "Prop") : " - no master yet") + (c.rev ? ", reversed" : ""));
+}
+
 // ------------------------------------------------------------------ presets
 function storemode(v) {
     storeMode = !!(+v);
@@ -578,11 +668,14 @@ function setValues(vals) {
         set.push(i);
     }
     for (i = 0; i < set.length; i++) lastSent[set[i]] = sendValue(set[i]);     // after all xs: bit-mask bytes
+    quiet = true;                               // the values are all set here: masters must not move their groups
     for (i = 0; i < set.length; i++) {
         var j = set[i];
         if (!isSwitch(j)) outlet(1, ["v" + j, ctrls[j].tpl ? valueOf(j) : "-"]);
         outlet(3, [j, xs[j]]);                  // move the control (Live records it when automation is armed)
     }
+    quiet = false;
+    propBase = {};
 }
 
 function recallSlot(k) {
@@ -664,7 +757,9 @@ function follow(m) {                            // the synth sent a message one 
         }
         if (!isSwitch(i)) outlet(1, ["v" + i, v]);
         lastSent[i] = v;                        // so moving the control does not send it straight back
+        quiet = true;                           // the synth moved one control: its group stays where it is
         outlet(3, [i, xs[i]]);                  // the control outputs -> Live records it when arming automation
+        quiet = false;
     }
     return hit;
 }
@@ -929,8 +1024,9 @@ function buildPages(map, title) {
 function currentPage(t) {                       // the controls as they are now, as a page
     var vals = [], cc = [], i;
     for (i = 0; i < N; i++) {
-        cc.push({ name: ctrls[i].name, tpl: ctrls[i].tpl, min: ctrls[i].min, max: ctrls[i].max, ch: ctrls[i].ch });
-        vals.push(ctrls[i].tpl && !oneShot(i) ? valueOf(i) : null);
+        var c = ctrls[i];
+        cc.push({ name: c.name, tpl: c.tpl, min: c.min, max: c.max, ch: c.ch, grp: c.grp, mm: c.mm, rev: c.rev });
+        vals.push((c.tpl || c.grp) && !oneShot(i) ? valueOf(i) : null);
     }
     return { t: t, c: cc, x: vals, p: presets.slice(0), a: activeSlot };
 }
