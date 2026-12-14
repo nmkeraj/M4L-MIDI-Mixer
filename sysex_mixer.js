@@ -783,7 +783,9 @@ function finishLearn() {
 // File: "S400", object count (2 bytes), record size (4 bytes, 58 or 57), then one record per object:
 //   [0] type 1 value box, 2 vertical fader, 3 horizontal fader, 4 switch, 5 knob, 6 text label
 //   [2..9] x y w h   [10..21] name   [22..37] message (ends with FF)   [38] value position (FF = none)
-//   [43] MIDI channel (0-15; Cubase puts it in the status byte)   [45] min   [46] max
+//   [40] flags: 10 = Reverse (the Cubase "DIR" box), 08 = Centered, 40/20 = show name/instrument
+//   [41] master group   [43] MIDI channel (0-15; Cubase puts it in the status byte)   [45] min   [46] max
+//   [47..50] [51..54] labels for the min and max ends
 // Cubase recalculated Roland checksums when it sent, so the map's checksum byte becomes ck.
 function readFile(path) {
     var f = new File(path, "read"), b = [], part;
@@ -834,8 +836,9 @@ function parseMix(b) {                           // -> {ctrls: [...], labels: [.
         if (m[0] >= 0x80 && m[0] <= 0xEF) ch = (r[43] & 15) + 1;
         var tpl = toks.join(" "), pr = parseTpl(tpl, ch);
         if (pr.err) { out.skipped++; continue; }
+        var rev = (r[40] & 0x10) !== 0;          // Reverse: the bottom of the control (or a switch's off) is the max value
         out.ctrls.push({ kind: typ === 4 ? 2 : (typ === 2 || typ === 3 ? 1 : 0), name: nm, tpl: pr.disp, ch: ch,
-            min: r[45], max: r[46], init: init, x: x, y: y, w: w, h: h });
+            min: rev ? r[46] : r[45], max: rev ? r[45] : r[46], init: init, x: x, y: y, w: w, h: h });
     }
     return out;
 }
@@ -857,28 +860,6 @@ function shortTag(t) {                          // "PARTIAL 1" -> "PART1", "TVF 
 
 function buildPages(map, title) {
     var cs = map.ctrls, labels = map.labels, i, j;
-    // bit-mask groups: switches with the same message whose On values are different single bits (D-110 partial mute)
-    var byMsg = {};
-    for (i = 0; i < cs.length; i++) {
-        var c = cs[i];
-        if (c.kind !== 2 || c.min === c.max) continue;
-        var key = c.tpl + "|" + c.ch;
-        (byMsg[key] = byMsg[key] || []).push(c);
-    }
-    for (var key in byMsg) {
-        var g = byMsg[key], ok = g.length >= 2 && g.length <= 8, bits = 0;
-        for (j = 0; j < g.length && ok; j++) {
-            var b = g[j].min;
-            if (b === 0 || (b & (b - 1)) || (bits & b)) ok = false;
-            bits |= b;
-        }
-        if (!ok) continue;
-        for (j = 0; j < g.length; j++) {
-            g[j].tpl = g[j].tpl.replace(/(^|\s)xx(\s|$)/i, "$1bit$2");
-            g[j].on = g[j].init !== null && (g[j].init & g[j].min) === g[j].min;
-            g[j].max = g[j].min; g[j].min = 0; g[j].group = g;
-        }
-    }
     // sections (text labels), column by column; controls inside a section column by column
     var secs = [], sx;
     for (i = 0; i < labels.length; i++) secs.push({ t: labels[i].t, l: labels[i], c: [] });
@@ -887,16 +868,14 @@ function buildPages(map, title) {
     secs.push(loose);
     var colKey = function (o) { return Math.round(o.x / 24); };
     secs.sort(function (a, b) { return a.l.y < 0 ? -1 : (b.l.y < 0 ? 1 : (colKey(a.l) - colKey(b.l)) || (a.l.y - b.l.y)); });
-    // units: a control, or a whole bit-mask group (kept on one page); a section's units stay on one page if they can
+    // a section's controls stay on one page if they can
     var groups = [];
     for (i = 0; i < secs.length; i++) {
         secs[i].c.sort(function (a, b) { return (colKey(a) - colKey(b)) || (a.y - b.y) || (a.x - b.x); });
         var su = [];
         for (j = 0; j < secs[i].c.length; j++) {
             c = secs[i].c[j];
-            if (c.used) continue;
-            if (c.group) { for (var q = 0; q < c.group.length; q++) { c.group[q].used = true; c.group[q].sec = secs[i].t; } su.push(c.group); }
-            else { c.used = true; c.sec = secs[i].t; su.push([c]); }
+            c.sec = secs[i].t; su.push([c]);
         }
         if (su.length) groups.push(su);
     }
@@ -939,8 +918,7 @@ function buildPages(map, title) {
             if (c.sec && (nm === "" || names[nm] > 1)) nm = (shortTag(c.sec) + " " + nm).replace(/\s+$/, "");
             if (nm === "") nm = defCtrl(i).name;
             cc.push({ name: nm, tpl: c.tpl, min: c.min, max: c.max, ch: c.ch });
-            if (c.group) vals.push(c.on ? c.max : c.min);
-            else if (c.kind === 2) vals.push(c.min === c.max ? null : (c.init === c.max ? c.max : c.min));
+            if (c.kind === 2) vals.push(c.min === c.max ? null : (c.init === c.max ? c.max : c.min));
             else vals.push(c.init === null ? c.min : c.init);
         }
         res.push({ t: (p + 1) + " " + (secNames.length ? secNames.join(" / ") : title + " " + (p + 1)), c: cc, x: vals, p: [], a: -1 });

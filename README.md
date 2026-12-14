@@ -90,13 +90,15 @@ S4  F0 41 10 16 12 04 00 0C bit ck F7   From 0  To 8    (partial 4)
 
 With S1 and S3 on, the byte is 1 + 4 = 05. A switch only changes its own bit, and Follow lights each switch from its bit. Snap and presets send the byte once.
 
+Bit-mask switches are not a Cubase feature, so Import never creates them. The D-110 map's own Solo switches are plain toggles (see *Importing Cubase maps*). To get per-partial on/off instead, change their messages to `bit` as above.
+
 ## Importing Cubase maps
 
 **Import map** reads the mixer maps of the Atari Cubase MIDI Mixer (`.mix`, the `S400` format). About 130 maps are in `Atari/Atari-Cubase-Mixer-Maps.zip`, for example `roland/d110tone.mix` (a D-110 tone editor with 98 controls).
 
 - Each Cubase control becomes a mixer control with its name, message, range (From/To) and MIDI channel. The value byte becomes `xx`. In Roland DT1 messages the checksum byte becomes `ck`. Cubase worked the checksum out when sending, and most checksums stored in the maps are wrong.
 - Knobs and value boxes go to the encoders, faders to the faders (each takes the other's overflow), and switches to the switches. One-shot buttons stay one-shot buttons.
-- Switches that write different bits of the same byte become bit-mask switches, e.g. D-110 Solo1–Solo4.
+- Cubase's **Reverse** option is kept by swapping From and To. For example, the D-110 map's Solo1 switch sends `7F` when off (all partials on) and `01` when on (partial 1 alone), the same as in Cubase.
 - The controls are spread over pages of 8 + 8 + 8, in the map's own sections (its text labels, e.g. *PARTIAL 1*, *TVF 1*). A section is kept on one page when it fits. When two controls on a page have the same name, the section is added: *TVA1 Attack*, *TVF1 Attack*. The Page menu shows the sections on each page.
 - The controls start at the values stored in the map. Nothing is sent when you import or change pages: press **Snap** to send the page.
 - If you had controls set up, they are kept as the page **Before import**.
@@ -127,4 +129,4 @@ The js engine was tested outside Max (message filling, Roland checksum, 14-bit s
 - The ID box shows and takes hex (number box `format` Hex).
 - The switches change between toggle and button when From = To (the device sends `mode 0/1` to the `live.text`), and show the name you type.
 - Import map: the file dialog (`opendialog`) shows .mix files, and `js` reads them (the `File` object, `readbytes`). The Page menu fills in and the controls move to the map's values. Tested outside Max on all 130 maps in the zip.
-- Bit-mask switches: on a D-110, Solo1–Solo4 turn partials on and off without changing the other partials.
+- Bit-mask switches: with the four switches above, each one turns its own D-110 partial on and off without changing the others.
