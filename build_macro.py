@@ -1,5 +1,5 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.5.0
-# A macro panel: up to 16 knobs, an Edit mode with a message window, and a MIDI In monitor.
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.6.0
+# A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
 import json, struct, os
@@ -78,59 +78,84 @@ for i, key in enumerate(keys):
     if key[0] == "s": continue                 # preset slots: connected below
     line(r1, i, {"n": kn, "v": kv, "d": kd}[key[0]][k])
 
-# ---------------------------------------------------------------- right panel: Edit, +, the editor, the monitor
-X = 4 + ROW * KW + 4
-edb = ui("live.text", 1700, 400, [X, 2, 36, 18], 2, ["", "float"], text="Edit", texton="Edit", mode=1, fontsize=9.0,
-         varname="b_edit", **param("Edit Mode", parameter_invisible=2))
-ped = obj("prepend edit", 1700, 430); line(edb,0,ped); line(ped,0,js)
-button("+", [X + 40, 2, 20, 18], 1800, 400, "add", var="b_add")
+# ---------------------------------------------------------------- the editor: a floating window ([p Editor]), opened by
+# a double click on a knob's name (js: "edwin front"). Inside it, objects talk to the js through device-local
+# send/receive (---), because they live in a subpatcher.
+main_boxes, main_lines = boxes, lines
+boxes, lines = [], []
+X = 4
+def tojs(src, outl=0):                          # editor object -> [s ---mm_js] -> js
+    line(src, outl, obj("s ---mm_js", 2900, 900, nout=0))
+def fromjs(key, tgt, x=1500, y=20):              # js -> [s ---mm_<key>] (main) ... [r ---mm_<key>] -> target (editor)
+    r = obj("r ---mm_" + key, x, y); line(r, 0, tgt); return r
+ewin = obj("thispatcher", 1500, 950, nout=2)
+fromjs("edwin", ewin)
+lb = obj("loadbang", 1700, 900); wf = msg("window flags float, window flags nogrow, window exec", 1700, 930)
+line(lb, 0, wf); line(wf, 0, ewin)
 
-etag = comment("K1", 1900, 400, [X + 64, 4, 26, 16], varname="e_tag", fontface=1)
-ename = ui("textedit", 1900, 430, [X + 90, 2, 72, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
+etag = comment("K1", 1900, 400, [X, 4, 26, 16], varname="e_tag", fontface=1)
+ename = ui("textedit", 1900, 430, [X + 26, 2, 112, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
            varname="e_name", fontsize=10.0)
-rtn = obj("route text", 1900, 460, nout=2); pn = obj("prepend name", 1900, 490); line(ename,0,rtn); line(rtn,0,pn); line(pn,0,js)
-elrn = ui("live.text", 1960, 400, [X + 166, 2, 40, 18], 2, ["", "float"], text="Learn", texton="Learn", mode=1,
+rtn = obj("route text", 1900, 460, nout=2); pn = obj("prepend name", 1900, 490); line(ename,0,rtn); line(rtn,0,pn); tojs(pn)
+elrn = ui("live.text", 1960, 400, [X + 142, 2, 44, 18], 2, ["", "float"], text="Learn", texton="Learn", mode=1,
           fontsize=9.0, varname="e_learn", **param("Learn", parameter_invisible=2))
 rb_l = obj("route bang", 1960, 520, nout=2); ml = msg("learn", 1960, 545)
-line(elrn, 0, rb_l); line(rb_l, 1, ml); line(ml, 0, js)          # any click (on or off) = learn
-button("Delete", [X + 210, 2, 44, 18], 2050, 400, "del", var="e_del")
-eind = comment("HEX or DEC", 2200, 400, [X + 258, 4, 84, 16], varname="e_ind", fontface=1, fontsize=10.0,
+line(elrn, 0, rb_l); line(rb_l, 1, ml); tojs(ml)                   # any click (on or off) = learn
+dlb = ui("live.text", 2050, 400, [X + 190, 2, 48, 18], 2, ["", "float"], text="Delete", texton="Delete", mode=0,
+         fontsize=9.0, varname="e_del", **param("Delete Button", parameter_invisible=2))
+rbd = obj("route bang", 2050, 430, nout=2); mdl = msg("del", 2050, 455); line(dlb,0,rbd); line(rbd,0,mdl); tojs(mdl)
+eind = comment("HEX or DEC", 2200, 400, [X + 244, 4, 98, 16], varname="e_ind", fontface=1, fontsize=10.0,
                textcolor=[1.0, 0.68, 0.34, 1.0])
 
 eent = ui("textedit", 1900, 560, [X, 24, 292, 36], 4, ["", "int", "", ""], outputmode=1, keymode=1, wordwrap=1,
           varname="e_entry", fontsize=11.0)
-rte = obj("route text", 1900, 590, nout=2); pe = obj("prepend entry", 1900, 620); line(eent,0,rte); line(rte,0,pe); line(pe,0,js)
+rte = obj("route text", 1900, 590, nout=2); pe = obj("prepend entry", 1900, 620); line(eent,0,rte); line(rte,0,pe); tojs(pe)
 eck = ui("live.text", 2100, 560, [X + 296, 24, 46, 18], 2, ["", "float"], text="Ck off", texton="Ck on", mode=1,
          fontsize=9.0, varname="e_ck", **param("Checksum", parameter_invisible=2))
-pck = obj("prepend ck", 2100, 590); line(eck,0,pck); line(pck,0,js)
+pck = obj("prepend ck", 2100, 590); line(eck,0,pck); tojs(pck)
 
 comment("Range", 2300, 560, [X, 66, 36, 16], varname="e_rlab", fontsize=9.0)
 erng = ui("umenu", 2300, 590, [X + 36, 64, 132, 18], 3, ["int", "", ""], items=["0", "..", "127"], varname="e_range",
           fontsize=9.0)
-prg = obj("prepend range", 2300, 620); line(erng,0,prg); line(prg,0,js)
+prg = obj("prepend range", 2300, 620); line(erng,0,prg); tojs(prg)
 comment("From", 2450, 560, [X + 172, 66, 28, 16], varname="e_flab", fontsize=9.0)
 efr = ui("number", 2450, 590, [X + 200, 64, 52, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_from",
          fontsize=9.0)
-pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); line(pfr,0,js)
+pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); tojs(pfr)
 comment("To", 2600, 560, [X + 256, 66, 18, 16], varname="e_tlab", fontsize=9.0)
 eto = ui("number", 2600, 590, [X + 274, 64, 68, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_to",
          fontsize=9.0)
-pto = obj("prepend to", 2600, 620); line(eto,0,pto); line(pto,0,js)
+pto = obj("prepend to", 2600, 620); line(eto,0,pto); tojs(pto)
 
 esnd = comment("Sends: -", 1900, 700, [X, 86, 342, 14], varname="e_sends", fontsize=9.0)
 
 # the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
-mon = ui("chooser", 2100, 700, [X, 102, 342, 50], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
-pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); line(pmon,0,js)
+mon = ui("chooser", 2100, 700, [X, 102, 342, 96], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
+pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
+st = comment("Macro Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
 
-st = comment("Macro Mixer", 2300, 700, [X, 154, 282, 14], fontsize=9.0, fontface=1, varname="b_status")
-# Jump / Pickup: what an incoming knob message does when it disagrees with the knob (as on Novation synths)
-pku = ui("live.text", 2300, 740, [X + 286, 153, 56, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
+ED_W, ED_H = X + 342 + 4, 220
+for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
+        ("ind", eind), ("range", erng), ("from", efr), ("to", eto), ("sends", esnd), ("mon", mon), ("learnbtn", elrn)]):
+    fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
+editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
+          "classnamespace": "box", "rect": [200.0, 200.0, float(ED_W), float(ED_H)], "openinpresentation": 1,
+          "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
+          "boxes": boxes, "lines": lines}
+boxes, lines = main_boxes, main_lines
+obj("p Editor", 1500, 980, nout=0, nin=0, patcher=editor)
+rj = obj("r ---mm_js", 1300, 980); line(rj, 0, js)
+
+# ---------------------------------------------------------------- the device panel: + and Jump/Pickup, then Snap,
+# On Play, Store and the preset slots, right of the knobs
+X = 4 + ROW * KW + 4
+button("+", [X, 2, 44, 15], 1800, 400, "add", var="b_add")
+pku = ui("live.text", 2300, 740, [X, 19, 44, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
          fontsize=8.5, varname="b_pickup", **param("Knob Pickup"))
 ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
 
 # ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
-PX = X + 346
+PX = X + 48
 button("Snap", [PX, 2, 44, 15], 2800, 400, "snap", var="b_snap")
 # On Play: Snap each time Live starts playing from the start (live.observer is_playing + live.object current_song_time)
 onp = ui("live.text", 2800, 500, [PX, 19, 44, 15], 2, ["", "float"], text="On Play", texton="On Play", mode=1,
@@ -152,11 +177,14 @@ for k in range(NP):
     psl = obj("prepend slot %d" % k, 3000 + k * 90, 430); line(sb,0,psl); line(psl,0,js)
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
-# js outlet 0: UI
-r0 = obj("route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime learnbtn", 1700, 820, nout=18)
+# js outlet 0: UI. Editor keys go to the editor window through send/receive.
+r0keys = "status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn".split()
+r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
-for i, tgt in enumerate([st, etag, ename, eent, eck, eind, erng, efr, eto, esnd, mon, pt, edb, thp, stb, gst, elrn]):
-    line(r0, i, tgt)
+local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst}
+for i, key in enumerate(r0keys):
+    if key in local: line(r0, i, local[key])
+    else: line(r0, i, obj("s ---mm_" + key, 1700 + i * 60, 860, nout=0))
 
 DEVW = PX + 48
 patcher = {"patcher": {"fileversion": 1,

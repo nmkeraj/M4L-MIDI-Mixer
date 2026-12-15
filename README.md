@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.5.0 (Max for Live)
+# SysEx Macro Mixer 2.6.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -6,10 +6,10 @@ Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder)
 
 ## Knobs
 
-- 8 knobs to start with, up to 16. **+** adds a knob. In Edit mode, **Delete** removes the selected knob. The knobs in use are packed in order, 8 per row.
+- 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in the editor) removes the knob being edited. The knobs in use are packed in order, 8 per row.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
-- **Play mode is collapsed:** only the knobs, then Edit and Jump/Pickup, then Snap, On Play, Store and the preset slots, right after the last knob column. The editor, monitor and status line appear only in Edit mode. (Live doesn't let a device change its width while it runs, so the rest of the device's width stays empty.)
+- The device is narrow: the knobs, then **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots. **Double-click a knob's name** to open its editor in a floating window, as EQ Eight opens its large window. Close the window when you're done.
 
 ## Snap, On Play and presets
 
@@ -26,9 +26,9 @@ The column on the right:
 - Moving the knobs when the set loads sends nothing: press **Snap**, or turn on **On Play**.
 - Presets are saved with the Live set.
 
-## Edit mode
+## The editor window
 
-Turn on **Edit**, then click a knob's name (or move the knob) to select it. The editor shows:
+Double-click a knob's name to open the editor for that knob. With the window open, double-click another knob's name to switch to it. The window shows:
 
 | Part | What it does |
 |---|---|
@@ -40,6 +40,7 @@ Turn on **Edit**, then click a knob's name (or move the knob) to select it. The 
 | Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
 | Sends | The bytes the knob sends at its current value, in hex |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
+| Status line | What just happened (errors, Learn, presets, Jump/Pickup) |
 
 ### Messages
 
@@ -72,7 +73,7 @@ Mistakes are named in the status line, e.g. "'qq' is not a hex byte", "SysEx mus
 
 ### Learn
 
-1. In Edit mode, select a knob and press **Learn** (it lights).
+1. Open the knob's editor (double-click its name) and press **Learn** (it lights).
 2. Move the knob on the synth slowly through its whole range.
 3. Press **Learn** again, or stop for 2 seconds.
 
@@ -92,11 +93,11 @@ The knob gets the message, its range (what the synth sent, lowest to highest) an
 - Nothing is sent to the synth while learning. Follow is off until Learn ends.
 - If several bytes change, the one that changes most becomes `xx` and the status line says to check the message.
 - "Nothing arrived": check MIDI From and arm the track (or set Monitor to In). "Only one value": move the synth's knob further.
-- Leaving Edit mode or selecting another knob cancels Learn.
+- Switching the editor to another knob cancels Learn.
 
 ### Copy from the monitor
 
-Click a monitor line (in Edit mode) to copy it into the selected knob's message:
+Click a monitor line in the editor window to copy it into the selected knob's message:
 
 - CC, pitch bend, program, aftertouch: the value becomes `x` (e.g. `CC 1 74 87` → `CC 1 74 x`).
 - Roland SysEx with a correct checksum: the checksum byte becomes `Ck` (Ck switch on), and the last data byte becomes `xx`. Check that this is the value byte.
@@ -146,7 +147,8 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 
 - **Copy/paste** (Ctrl+C, Ctrl+V, Ctrl+X) in the message window. Live may take these keys before the device does. If it does, the monitor click still copies events into the message window.
 - **Enter** in the message window and the name box applies the text (`textedit` with `keymode` 1).
-- **Showing and hiding**: Edit shows and hides the editor, the monitor and the status line, Play mode moves the buttons next to the knobs (`sendbox presentation_rect`), and **+**/**Delete** show and hide knobs. This is done with `[thispatcher]` scripting (`script show/hide/sendbox`).
+- **The editor window**: a double click on a knob's name opens it (two clicks within 0.4 s; a `[p Editor]` subpatcher brought up with `front`). It should float above Live. Check that typing in it reaches the message window (Live may pass keys to a floating window more reliably than to the device itself), and that its buttons and the monitor work (they talk to the engine through `---` send/receive).
+- **+**/**Delete** show and hide knobs with `[thispatcher]` scripting (`script show/hide/sendbox`).
 - Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
 - Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).

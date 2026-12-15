@@ -2,7 +2,7 @@
 // A macro panel for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
-// Edit mode: click a knob's name to edit it. The entry window takes the message:
+// Double-click a knob's name to open its editor (a floating window). The entry window takes the message:
 //   SysEx, in hex (starts with F0):  F0 41 10 16 12 04 00 00 25 xx F7      xx = the value
 //        xh xl  14-bit value (high 7 bits, low 7 bits)     nh nl  value as two nibbles
 //        Ck switch on: the message shows Ck before F7 and the Roland checksum is worked out there
@@ -17,16 +17,16 @@
 // Snap sends every knob's message (one every 20 ms) to put the synth where the knobs are.
 // On Play: a Snap each time Live starts playing from the start of the song (not from the middle).
 // Presets: Store, then a slot 1-8 keeps every knob's value; a slot recalls it (the knobs move, then the values are sent).
-// Learn (Edit mode): press Learn, move the knob on the synth through its range, press Learn again (or stop
+// Learn (editor): press Learn, move the knob on the synth through its range, press Learn again (or stop
 // for 2 s). The selected knob gets the message, with x where the bytes changed, Ck for a Roland checksum,
 // and the range it saw.
 // The monitor lists what arrives at MIDI In in the same form: click a line to put it in the entry window.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <k> <0..1> (knob), pick <k> (knob name clicked),
-//      edit 0/1, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
+//      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime learnbtn]
+// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,11 +35,11 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.5.0";
+var VERSION = "v2.6.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
-var sel = 0, editMode = false, ready = false, lastStore = "", quiet = false;
+var sel = 0, editMode = true, lastPick = -1, lastPickT = 0, DBL = 400, ready = false, lastStore = "", quiet = false;
 var RATE = 20;
 
 var RANGES = [                                   // the Range menu
@@ -247,7 +247,6 @@ function p(k, x) {                              // a knob moved (hand or automat
     if (k < 0 || k >= NK) return;
     xs[k] = clip(+x, 0, 1);
     if (!ready) return;
-    if (editMode && !quiet && k !== sel) select(k);           // in Edit mode, touching a knob selects it
     var v = valueOf(k);
     if (!quiet && v !== lastSent[k]) picked[k] = false;      // moved here: the synth's knob no longer matches
     outlet(1, ["v" + k, "set", knobs[k].tpl ? String(v) : "-"]);
@@ -273,11 +272,17 @@ function send(k) {
     lastSent[k] = v;
 }
 
-function pick(k) {                              // a knob's name was clicked
+function pick(k) {                              // a knob's name was clicked: a double click opens its editor
     k = k | 0;
-    if (!editMode) { showNames(); return; }
+    var t = now(), dbl = k === lastPick && t - lastPickT < DBL;
+    lastPick = dbl ? -1 : k; lastPickT = t;
+    showNames();                                // the name button doesn't stay lit
+    if (!dbl) return;
     select(k);
+    openEditor();
 }
+
+function openEditor() { outlet(0, ["edwin", "front"]); }      // the floating editor window (like EQ Eight's)
 
 function select(k) {
     if (learning && (k | 0) !== sel) stopLearn();
@@ -292,16 +297,14 @@ function add() {
         knobs[k] = defKnob(k, true); parsed[k] = null; lastSent[k] = null; picked[k] = false; lastIn[k] = null;
         xs[k] = 0; quiet = true; outlet(3, [k, 0]); quiet = false;
         showKnob(k); layout();
-        if (!editMode) setEdit(1);
         select(k);
-        status(tag(k) + " added - type its message and press Enter");
+        status(tag(k) + " added - double-click its name to edit it");
         return;
     }
     status("All 16 knobs are in use");
 }
 
 function del() {
-    if (!editMode) return;
     var k = sel, n = 0, j;
     for (j = 0; j < NK; j++) if (knobs[j].on) n++;
     if (n <= 1) { status("The last knob can't be deleted"); return; }
@@ -313,16 +316,7 @@ function del() {
 }
 
 // ------------------------------------------------------------------ the editor
-function edit(v) { setEdit(+v); }
-function setEdit(v) {
-    editMode = !!v;
-    if (!editMode && learning) stopLearn();
-    outlet(0, ["editbtn", "set", editMode ? 1 : 0]);
-    if (editMode && !knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
-    layout(); showNames(); showEditor();
-    if (editMode) status("EDIT: click a knob's name to edit it. Click a monitor line to copy it into the message");
-    else status("Play - " + countOn() + " knobs");
-}
+function edit() { select(sel); openEditor(); }  // opens the editor on the last knob edited
 function countOn() { var n = 0; for (var k = 0; k < NK; k++) if (knobs[k].on) n++; return n; }
 
 function name() {
@@ -411,7 +405,7 @@ function showKnob(k) {
 }
 
 function showNames() {
-    for (var k = 0; k < NK; k++) outlet(1, ["n" + k, "set", editMode && k === sel ? 1 : 0]);
+    for (var k = 0; k < NK; k++) outlet(1, ["n" + k, "set", 0]);
 }
 
 function showEditor() {
@@ -455,29 +449,6 @@ function layout() {
         tp("sendbox", "kv" + k, "presentation_rect", x, y + 58, 50, 13);
         pos++;
     }
-    var ed = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_entry", "e_ck", "e_rlab", "e_range", "e_flab", "e_from", "e_tlab", "e_to", "e_sends"];
-    for (var i = 0; i < ed.length; i++) tp(editMode ? "show" : "hide", ed[i]);
-    var X = 4 + ROW * 52 + 4, PX = X + 346, i2;
-    if (editMode) {                             // the full panel
-        tp("show", "mon"); tp("show", "b_status"); tp("show", "b_add");
-        tp("sendbox", "mon", "presentation_rect", X, 102, 338, 50);
-        tp("sendbox", "b_edit", "presentation_rect", X, 2, 36, 18);
-        tp("sendbox", "b_pickup", "presentation_rect", X + 286, 153, 56, 15);
-        column(PX);
-    } else {                                    // Play: collapsed, the buttons sit right after the knobs
-        tp("hide", "mon"); tp("hide", "b_status"); tp("hide", "b_add");
-        var cx = 4 + Math.max(1, Math.min(pos, ROW)) * 52 + 4;
-        tp("sendbox", "b_edit", "presentation_rect", cx, 2, 44, 15);
-        tp("sendbox", "b_pickup", "presentation_rect", cx, 19, 44, 15);
-        column(cx + 48);
-    }
-}
-
-function column(x) {                            // Snap, On Play, Store and the 8 preset slots
-    tp("sendbox", "b_snap", "presentation_rect", x, 2, 44, 15);
-    tp("sendbox", "b_onplay", "presentation_rect", x, 19, 44, 15);
-    tp("sendbox", "b_store", "presentation_rect", x, 36, 44, 15);
-    for (var i = 0; i < NP; i++) tp("sendbox", "b_slot" + i, "presentation_rect", x, 53 + i * 14.5, 44, 13);
 }
 
 // ------------------------------------------------------------------ Snap and presets
@@ -568,7 +539,6 @@ function showSlots() {
 // ------------------------------------------------------------------ Learn
 function learn() {                              // the Learn button (Edit mode)
     if (learning) { finishLearn(); return; }
-    if (!editMode) { outlet(0, ["learnbtn", "set", 0]); return; }
     learning = true; learnMsgs = [];
     outlet(0, ["learnbtn", "set", 1]);
     status("LEARN " + tag(sel) + ": move the knob on the synth through its range, then press Learn again");
@@ -779,7 +749,6 @@ function mon() {                                // a monitor line was clicked: c
     var a = arrayfromargs(arguments), item = null;
     if (typeof a[0] === "number") item = monList[a[0] | 0];
     if (!item) return;
-    if (!editMode) { status("Turn on Edit and pick a knob, then click the line to copy it"); return; }
     var m = item.m, text, ckOn = 0, note = "";
     if (m[0] === 0xF0) {
         if (isRolandDT1(m)) {                   // Roland: drop the checksum (Ck on), the last data byte is the value
@@ -883,7 +852,10 @@ function showAll() {
     for (var k = 0; k < NK; k++) showKnob(k);
     var any = false;
     for (k = 0; k < NK; k++) if (knobs[k].tpl) any = true;
-    setEdit(!any);                              // nothing set up yet: start in Edit mode
+    if (sel < 0 || !knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
+    layout(); showNames(); showEditor();
+    status(any ? "Macro Mixer " + VERSION + " - " + countOn() + " knobs. Double-click a knob's name to edit it"
+               : "Double-click a knob's name to open the editor and type its message");
 }
 
 function init() {
@@ -892,7 +864,6 @@ function init() {
     for (var i = 0; i < RANGES.length; i++) outlet(0, ["range", "append"].concat(words(RANGES[i][0])));
     showMon();
     showAll();
-    status("Macro Mixer " + VERSION + " - " + (editMode ? "EDIT: click a knob's name, type its message" : countOn() + " knobs"));
 }
 
 function anything() { status("Engine got unknown message: " + messagename); }
