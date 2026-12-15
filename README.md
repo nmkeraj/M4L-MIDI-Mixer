@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.0.0 (Max for Live)
+# SysEx Macro Mixer 2.1.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -9,6 +9,20 @@ Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder)
 - 8 knobs to start with, up to 16. **+** adds a knob. In Edit mode, **Delete** removes the selected knob. The knobs in use are packed in order, 8 per row.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
+
+## Snap and presets
+
+The column on the right:
+
+| Part | What it does |
+|---|---|
+| Snap | Sends every knob's message, one every 20 ms, so the synth matches the knobs (e.g. after loading the set or switching the synth on). Press again to stop |
+| Store, 1–8 | Preset slots. **Store**, then a slot, keeps the value of every knob there (a stored slot shows `*`). Clicking a slot recalls it: the knobs move, then the values are sent one every 20 ms, each knob once. The last recalled slot stays lit |
+
+- Presets keep values, not messages: editing a knob's message keeps its stored values. A deleted knob is skipped.
+- The slots are Live parameters (**Preset 1–8**), so a recall can be automated. With automation arm on, Live records the knob moves of a recall.
+- Moving the knobs when the set loads sends nothing: press **Snap**.
+- Presets are saved with the Live set.
 
 ## Edit mode
 
@@ -94,7 +108,8 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 - **Showing and hiding**: Edit shows and hides the editor, the monitor grows in Play mode, and **+**/**Delete** show and hide knobs. This is done with `[thispatcher]` scripting (`script show/hide/sendbox`).
 - Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
-- Settings come back after you save and reopen the set (hidden `[pattr]` blob).
+- Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).
+- A preset recall moves the knobs without each one sending on its own, then sends them paced. Check that the synth gets each message once.
 - SysEx reaches the synth from `[midiout]`.
 
 ---

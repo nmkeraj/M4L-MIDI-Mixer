@@ -1,4 +1,4 @@
-// sysex_macro.js  -  v2.0.0 for SysEx_Macro_Mixer.amxd
+// sysex_macro.js  -  v2.1.0 for SysEx_Macro_Mixer.amxd
 // A macro panel for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
@@ -14,13 +14,15 @@
 //        PAT 1 60 x        poly aftertouch (key 60)
 //        NRPN 1 1234 x     NRPN parameter 1234 (0-16383)          RPN 1 0 x     RPN 0 (bend range)
 //   Notes are not supported.
+// Snap sends every knob's message (one every 20 ms) to put the synth where the knobs are.
+// Presets: Store, then a slot 1-8 keeps every knob's value; a slot recalls it (the knobs move, then the values are sent).
 // The monitor lists what arrives at MIDI In in the same form: click a line to put it in the entry window.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <k> <0..1> (knob), pick <k> (knob name clicked),
 //      edit 0/1, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
-//      mon <index> (monitor line clicked), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp]
-//      1 -> [route n0..n15 v0..v15 d0..d15] (knob name button, value label, dial)
+//      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>, restore <state>
+// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn]
+//      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
 
@@ -28,7 +30,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.0.0";
+var VERSION = "v2.1.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -46,6 +48,9 @@ var flushTask = new Task(flush, this);
 var monList = [], monDirty = false;
 var monTask = new Task(showMon, this);
 var rs = 0, rbuf = [], rneed = 0, sxbuf = null;
+var NP = 8, presets = [], activeSlot = -1, storeMode = false;    // presets[k] = [value per knob] or null
+var snapList = [], snapping = false, snapDone = "";
+var snapTask = new Task(snapStep, this);
 
 for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; }
 
@@ -446,6 +451,78 @@ function layout() {
     else tp("sendbox", "mon", "presentation_rect", X, 24, 338, 128);
 }
 
+// ------------------------------------------------------------------ Snap and presets
+function snap() {                               // send every knob, paced; press again to stop
+    if (snapping) { snapping = false; snapTask.cancel(); status("Snap stopped"); return; }
+    startSnap("Snap: ");
+}
+
+function startSnap(why) {
+    snapping = false; snapTask.cancel();
+    snapList = [];
+    for (var k = 0; k < NK; k++) if (knobs[k].on && parsed[k]) snapList.push(k);
+    if (snapList.length === 0) { status("No knob has a message yet"); return; }
+    snapping = true;
+    snapDone = why + "sent " + snapList.length + " knob" + (snapList.length === 1 ? "" : "s");
+    status(why + "sending " + snapList.length + "...");
+    snapStep();
+}
+
+function snapStep() {
+    if (!snapping) return;
+    send(snapList.shift());
+    if (snapList.length === 0) { snapping = false; status(snapDone); return; }
+    snapTask.schedule(Math.max(RATE, 10));
+}
+
+function storemode(v) {
+    storeMode = !!(+v);
+    if (storeMode) status("STORE: click a slot 1-8 to keep the knob values there (Store again cancels)");
+    else if (ready) status("Store cancelled");
+}
+
+function slot(k, v) {                           // a slot was clicked (or automated)
+    k = k | 0;
+    if (k < 0 || k >= NP || !ready) return;
+    if (storeMode) storeSlot(k); else recallSlot(k);
+}
+
+function storeSlot(k) {
+    var vals = [];
+    for (var i = 0; i < NK; i++) vals.push(knobs[i].on && parsed[i] ? valueOf(i) : null);
+    presets[k] = vals; activeSlot = k; storeMode = false;
+    outlet(0, ["storebtn", "set", 0]);
+    showSlots(); store();
+    status("Preset " + (k + 1) + " stored");
+}
+
+function recallSlot(k) {
+    if (!presets[k]) { showSlots(); status("Preset " + (k + 1) + " is empty - press Store, then " + (k + 1)); return; }
+    var vals = presets[k], i;
+    quiet = true;                               // the knobs move without sending one by one: the paced send below does it
+    for (i = 0; i < NK; i++) {
+        if (!knobs[i].on || !parsed[i] || vals[i] === null || vals[i] === undefined) continue;
+        xs[i] = posOf(i, vals[i]);
+        lastSent[i] = valueOf(i);
+        outlet(3, [i, xs[i]]);                  // Live records the move when automation is armed
+        outlet(1, ["v" + i, "set", String(valueOf(i))]);
+    }
+    quiet = false;
+    activeSlot = k;
+    showSlots(); store();
+    if (editMode) showSends();
+    startSnap("Preset " + (k + 1) + ": ");
+}
+
+function showSlots() {
+    for (var k = 0; k < NP; k++) {
+        var t = String(k + 1) + (presets[k] ? " *" : "");
+        outlet(1, ["s" + k, "text", t]);
+        outlet(1, ["s" + k, "texton", t]);
+        outlet(1, ["s" + k, "set", k === activeSlot ? 1 : 0]);
+    }
+}
+
 // ------------------------------------------------------------------ MIDI In: pass-through, monitor, Follow
 function rx(b) {                                // [midiin]: everything but SysEx passes through
     b = b & 255;
@@ -557,7 +634,7 @@ function follow(m) {                            // the synth sent a knob's messa
 function store() {
     var ks = [];
     for (var k = 0; k < NK; k++) { var c = knobs[k]; ks.push(c.on ? [c.name, c.tpl, c.ck, c.min, c.max] : 0); }
-    var s = encodeURIComponent(JSON.stringify({ v: 2, sel: sel, k: ks })).replace(/%20/g, "+");
+    var s = encodeURIComponent(JSON.stringify({ v: 2, sel: sel, k: ks, p: presets, a: activeSlot })).replace(/%20/g, "+");
     if (s === lastStore) return;
     lastStore = s;
     outlet(0, ["store", s]);
@@ -582,11 +659,15 @@ function restore() {
         lastSent[k] = null;
     }
     sel = clip(o.sel | 0, 0, NK - 1);
+    presets = [];
+    if (o.p && o.p.length) for (var q = 0; q < NP; q++) presets[q] = o.p[q] && o.p[q].length ? o.p[q] : null;
+    activeSlot = typeof o.a === "number" ? clip(o.a | 0, -1, NP - 1) : -1;
     if (ready) showAll();
 }
 
 // ------------------------------------------------------------------ startup
 function showAll() {
+    showSlots();
     for (var k = 0; k < NK; k++) showKnob(k);
     var any = false;
     for (k = 0; k < NK; k++) if (knobs[k].tpl) any = true;
@@ -603,4 +684,4 @@ function init() {
 }
 
 function anything() { status("Engine got unknown message: " + messagename); }
-function notifydeleted() { flushTask.cancel(); monTask.cancel(); }
+function notifydeleted() { flushTask.cancel(); monTask.cancel(); snapTask.cancel(); }

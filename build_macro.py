@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.0.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.1.0
 # A macro panel: up to 16 knobs, an Edit mode with a message window, and a MIDI In monitor.
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -69,11 +69,13 @@ for k in range(NK):
 r3 = obj("route " + " ".join(str(k) for k in range(NK)), 20, 860, nout=NK + 1)
 line(js, 3, r3)
 for k in range(NK): line(r3, k, kd[k])
-keys = ["n%d" % k for k in range(NK)] + ["v%d" % k for k in range(NK)] + ["d%d" % k for k in range(NK)]
+NP = 8                                        # preset slots
+keys = ["n%d" % k for k in range(NK)] + ["v%d" % k for k in range(NK)] + ["d%d" % k for k in range(NK)] + ["s%d" % k for k in range(NP)]
 r1 = obj("route " + " ".join(keys), 20, 820, nout=len(keys) + 1)
 line(js, 1, r1)
 for i, key in enumerate(keys):
     k = int(key[1:])
+    if key[0] == "s": continue                 # preset slots: connected below
     line(r1, i, {"n": kn, "v": kv, "d": kd}[key[0]][k])
 
 # ---------------------------------------------------------------- right panel: Edit, +, the editor, the monitor
@@ -119,13 +121,25 @@ pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); line(pmon,0,js)
 
 st = comment("Macro Mixer", 2300, 700, [X, 154, 342, 14], fontsize=9.0, fontface=1)
 
+# ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
+PX = X + 346
+button("Snap", [PX, 2, 44, 16], 2800, 400, "snap")
+stb = ui("live.text", 2900, 400, [PX, 20, 44, 16], 2, ["", "float"], text="Store", texton="Store", mode=1, fontsize=9.0,
+         **param("Preset Store", parameter_invisible=2))
+pstm = obj("prepend storemode", 2900, 430); line(stb,0,pstm); line(pstm,0,js)
+for k in range(NP):
+    sb = ui("live.text", 3000 + k * 90, 400, [PX, 38 + k * 16, 44, 15], 2, ["", "float"], text=str(k+1), texton=str(k+1),
+            mode=1, fontsize=9.0, **param("Preset %d" % (k+1)))
+    psl = obj("prepend slot %d" % k, 3000 + k * 90, 430); line(sb,0,psl); line(psl,0,js)
+    line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
+
 # js outlet 0: UI
-r0 = obj("route status tag nametext entry ck ind range from to sends mon store editbtn tp", 1700, 820, nout=15)
+r0 = obj("route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn", 1700, 820, nout=16)
 line(js, 0, r0)
-for i, tgt in enumerate([st, etag, ename, eent, eck, eind, erng, efr, eto, esnd, mon, pt, edb, thp]):
+for i, tgt in enumerate([st, etag, ename, eent, eck, eind, erng, efr, eto, esnd, mon, pt, edb, thp, stb]):
     line(r0, i, tgt)
 
-DEVW = X + 346
+DEVW = PX + 48
 patcher = {"patcher": {"fileversion": 1,
   "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
   "classnamespace": "box", "rect": [60.0, 100.0, 1600.0, 1000.0], "openinpresentation": 1,
