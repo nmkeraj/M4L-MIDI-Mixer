@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.2.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.3.0
 # A macro panel: up to 16 knobs, an Edit mode with a message window, and a MIDI In monitor.
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -86,11 +86,15 @@ ped = obj("prepend edit", 1700, 430); line(edb,0,ped); line(ped,0,js)
 button("+", [X + 40, 2, 20, 18], 1800, 400, "add")
 
 etag = comment("K1", 1900, 400, [X + 64, 4, 26, 16], varname="e_tag", fontface=1)
-ename = ui("textedit", 1900, 430, [X + 90, 2, 112, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
+ename = ui("textedit", 1900, 430, [X + 90, 2, 72, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
            varname="e_name", fontsize=10.0)
 rtn = obj("route text", 1900, 460, nout=2); pn = obj("prepend name", 1900, 490); line(ename,0,rtn); line(rtn,0,pn); line(pn,0,js)
-button("Delete", [X + 206, 2, 46, 18], 2050, 400, "del", var="e_del")
-eind = comment("HEX or DEC", 2200, 400, [X + 256, 4, 86, 16], varname="e_ind", fontface=1, fontsize=10.0,
+elrn = ui("live.text", 1960, 400, [X + 166, 2, 40, 18], 2, ["", "float"], text="Learn", texton="Learn", mode=1,
+          fontsize=9.0, varname="e_learn", **param("Learn", parameter_invisible=2))
+rb_l = obj("route bang", 1960, 520, nout=2); ml = msg("learn", 1960, 545)
+line(elrn, 0, rb_l); line(rb_l, 1, ml); line(ml, 0, js)          # any click (on or off) = learn
+button("Delete", [X + 210, 2, 44, 18], 2050, 400, "del", var="e_del")
+eind = comment("HEX or DEC", 2200, 400, [X + 258, 4, 84, 16], varname="e_ind", fontface=1, fontsize=10.0,
                textcolor=[1.0, 0.68, 0.34, 1.0])
 
 eent = ui("textedit", 1900, 560, [X, 24, 292, 36], 4, ["", "int", "", ""], outputmode=1, keymode=1, wordwrap=1,
@@ -145,9 +149,9 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI
-r0 = obj("route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime", 1700, 820, nout=17)
+r0 = obj("route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime learnbtn", 1700, 820, nout=18)
 line(js, 0, r0)
-for i, tgt in enumerate([st, etag, ename, eent, eck, eind, erng, efr, eto, esnd, mon, pt, edb, thp, stb, gst]):
+for i, tgt in enumerate([st, etag, ename, eent, eck, eind, erng, efr, eto, esnd, mon, pt, edb, thp, stb, gst, elrn]):
     line(r0, i, tgt)
 
 DEVW = PX + 48

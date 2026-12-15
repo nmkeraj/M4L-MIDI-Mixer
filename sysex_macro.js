@@ -1,4 +1,4 @@
-// sysex_macro.js  -  v2.2.0 for SysEx_Macro_Mixer.amxd
+// sysex_macro.js  -  v2.3.0 for SysEx_Macro_Mixer.amxd
 // A macro panel for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
@@ -17,13 +17,16 @@
 // Snap sends every knob's message (one every 20 ms) to put the synth where the knobs are.
 // On Play: a Snap each time Live starts playing from the start of the song (not from the middle).
 // Presets: Store, then a slot 1-8 keeps every knob's value; a slot recalls it (the knobs move, then the values are sent).
+// Learn (Edit mode): press Learn, move the knob on the synth through its range, press Learn again (or stop
+// for 2 s). The selected knob gets the message, with x where the bytes changed, Ck for a Roland checksum,
+// and the range it saw.
 // The monitor lists what arrives at MIDI In in the same form: click a line to put it in the entry window.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <k> <0..1> (knob), pick <k> (knob name clicked),
 //      edit 0/1, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
-//      autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime]
+//      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
+// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime learnbtn]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -32,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.2.0";
+var VERSION = "v2.3.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -53,6 +56,8 @@ var rs = 0, rbuf = [], rneed = 0, sxbuf = null;
 var NP = 8, presets = [], activeSlot = -1, storeMode = false;    // presets[k] = [value per knob] or null
 var snapList = [], snapping = false, snapDone = "", autoSnap = false;
 var snapTask = new Task(snapStep, this);
+var learning = false, learnMsgs = [];
+var learnTask = new Task(learnIdle, this);
 
 for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; }
 
@@ -273,6 +278,7 @@ function pick(k) {                              // a knob's name was clicked
 }
 
 function select(k) {
+    if (learning && (k | 0) !== sel) stopLearn();
     sel = clip(k | 0, 0, NK - 1);
     showNames(); showEditor(); store();
     var c = knobs[sel];
@@ -308,6 +314,7 @@ function del() {
 function edit(v) { setEdit(+v); }
 function setEdit(v) {
     editMode = !!v;
+    if (!editMode && learning) stopLearn();
     outlet(0, ["editbtn", "set", editMode ? 1 : 0]);
     if (editMode && !knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
     layout(); showNames(); showEditor();
@@ -446,7 +453,7 @@ function layout() {
         tp("sendbox", "kv" + k, "presentation_rect", x, y + 58, 50, 13);
         pos++;
     }
-    var ed = ["e_tag", "e_name", "e_del", "e_ind", "e_entry", "e_ck", "e_rlab", "e_range", "e_flab", "e_from", "e_tlab", "e_to", "e_sends"];
+    var ed = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_entry", "e_ck", "e_rlab", "e_range", "e_flab", "e_from", "e_tlab", "e_to", "e_sends"];
     for (var i = 0; i < ed.length; i++) tp(editMode ? "show" : "hide", ed[i]);
     var X = 4 + ROW * 52 + 4;
     if (editMode) tp("sendbox", "mon", "presentation_rect", X, 102, 338, 50);
@@ -538,6 +545,148 @@ function showSlots() {
     }
 }
 
+// ------------------------------------------------------------------ Learn
+function learn() {                              // the Learn button (Edit mode)
+    if (learning) { finishLearn(); return; }
+    if (!editMode) { outlet(0, ["learnbtn", "set", 0]); return; }
+    learning = true; learnMsgs = [];
+    outlet(0, ["learnbtn", "set", 1]);
+    status("LEARN " + tag(sel) + ": move the knob on the synth through its range, then press Learn again");
+}
+
+function stopLearn() {
+    learning = false; learnTask.cancel();
+    outlet(0, ["learnbtn", "set", 0]);
+}
+
+function learnAdd(m) {
+    learnMsgs.push(m.slice(0));
+    if (learnMsgs.length > 500) learnMsgs.shift();
+    status("LEARN " + tag(sel) + ": " + learnMsgs.length + " messages - press Learn when done");
+    learnTask.cancel();
+    learnTask.schedule(2000);
+}
+
+function learnIdle() {                          // 2 s without anything new: finish if there is enough
+    if (learning && (nrpnOf(learnMsgs) || distinct(groupOf(learnMsgs)) >= 2)) finishLearn();
+}
+
+function groupOf(msgs) {                        // the most common kind of message
+    var groups = {}, best = null, i, k, m;
+    for (i = 0; i < msgs.length; i++) {
+        m = msgs[i];                            // SysEx: length + first 4 bytes; CC and poly AT: status + number; others: status
+        var hi = m[0] & 0xF0;
+        k = m.length + ":" + hexs(m.slice(0, m[0] === 0xF0 ? 4 : ((hi === 0xB0 || hi === 0xA0) ? 2 : 1)));
+        (groups[k] = groups[k] || []).push(m);
+        if (!best || groups[k].length > groups[best].length) best = k;
+    }
+    return best ? groups[best] : [];
+}
+
+function distinct(g) {
+    var seen = {}, n = 0;
+    for (var i = 0; i < g.length; i++) { var k = g[i].join(","); if (!seen[k]) { seen[k] = 1; n++; } }
+    return n;
+}
+
+function rolandOk(g) {                          // does the byte before F7 hold a Roland checksum in every message?
+    for (var i = 0; i < g.length; i++) {
+        var m = g[i], sum = 0, j;
+        if (m.length < 9 || m[1] !== 0x41) return false;
+        for (j = 5; j < m.length - 2; j++) sum += m[j];
+        if ((128 - (sum % 128)) % 128 !== m[m.length - 2]) return false;
+    }
+    return true;
+}
+
+// NRPN / RPN: CC 99+98 (or 101+100) choose the parameter, CC 6 (+38) carry the value
+function nrpnOf(msgs) {
+    var i, m, ch = -1, sel_ = {}, kind = null, vals = [], msb = null, lsb = 0, fine = false;
+    for (i = 0; i < msgs.length; i++) {
+        m = msgs[i];
+        if ((m[0] & 0xF0) !== 0xB0) continue;
+        var c = m[1], v = m[2];
+        if (c === 99 || c === 98) { kind = "nrpn"; sel_[c] = v; ch = m[0] & 15; }
+        else if (c === 101 || c === 100) { kind = "rpn"; sel_[c] = v; ch = m[0] & 15; }
+        else if (kind && (m[0] & 15) === ch && c === 6) { msb = v; vals.push(fine ? (msb << 7) | lsb : msb); }
+        else if (kind && (m[0] & 15) === ch && c === 38) { lsb = v; fine = true; if (msb !== null) vals[vals.length ? vals.length - 1 : 0] = (msb << 7) | lsb; }
+    }
+    if (!kind || vals.length === 0) return null;
+    var hiC = kind === "nrpn" ? 99 : 101, loC = kind === "nrpn" ? 98 : 100;
+    return { kind: kind, ch: ch + 1, param: ((sel_[hiC] || 0) << 7) | (sel_[loC] || 0), vals: vals, fine: fine };
+}
+
+function finishLearn() {
+    stopLearn();
+    var text = null, ckOn = 0, vals = [], warn = "", g, i, j;
+    var nr = nrpnOf(learnMsgs);
+    if (nr) {                                   // NRPN / RPN
+        text = nr.kind.toUpperCase() + " " + nr.ch + " " + nr.param + " x";
+        vals = nr.vals;
+    } else {
+        g = groupOf(learnMsgs);
+        if (g.length === 0) { status("LEARN: nothing arrived - check MIDI From and arm the track (or Monitor In)"); return; }
+        if (distinct(g) < 2) { status("LEARN: only one value arrived - move the synth knob further and try again"); return; }
+        var m0 = g[0], last = g[g.length - 1], hi = m0[0] & 0xF0, ch = (m0[0] & 15) + 1;
+        if (m0[0] !== 0xF0) {                   // channel messages: the value field is known
+            for (i = 0; i < g.length; i++) {
+                var m = g[i];
+                vals.push(hi === 0xE0 ? ((m[2] << 7) | m[1]) - 8192 : (hi === 0xB0 || hi === 0xA0) ? m[2] : m[1]);
+            }
+            text = { 176: "CC " + ch + " " + m0[1] + " x", 160: "PAT " + ch + " " + m0[1] + " x", 192: "PC " + ch + " x",
+                     208: "AT " + ch + " x", 224: "PB " + ch + " x" }[hi];
+            if (!text) { status("LEARN: that kind of message can't be used"); return; }
+        } else {                                // SysEx: the bytes that changed are the value
+            var L = m0.length, changes = [], ck = -1;
+            for (j = 0; j < L; j++) changes[j] = 0;
+            for (i = 1; i < g.length; i++) for (j = 0; j < L; j++) if (g[i][j] !== g[i - 1][j]) changes[j]++;
+            if (changes[L - 2] > 0 && rolandOk(g)) { ck = L - 2; ckOn = 1; }
+            var pos = [];
+            for (j = 1; j < L - 1; j++) if (changes[j] > 0 && j !== ck) pos.push(j);
+            if (pos.length === 0) { status("LEARN: no value byte found"); return; }
+            var toks = [];
+            for (j = 0; j < L; j++) toks.push(hx(last[j]));
+            if (ck >= 0) toks[ck] = "Ck";
+            var lo = -1, hiB = -1, small = true;
+            if (pos.length === 1) toks[pos[0]] = "xx";
+            else if (pos.length === 2) {
+                lo = changes[pos[1]] >= changes[pos[0]] ? pos[1] : pos[0];    // the byte that changes most is the low part
+                hiB = lo === pos[0] ? pos[1] : pos[0];
+                for (i = 0; i < g.length; i++) if (g[i][lo] > 15 || g[i][hiB] > 15) small = false;
+                toks[hiB] = small ? "nh" : "xh"; toks[lo] = small ? "nl" : "xl";
+            } else {
+                var most = pos[0];
+                for (i = 1; i < pos.length; i++) if (changes[pos[i]] > changes[most]) most = pos[i];
+                toks[most] = "xx"; pos = [most];
+                warn = " - several bytes changed, check the message";
+            }
+            text = toks.join(" ");
+            for (i = 0; i < g.length; i++) {
+                var v;
+                if (lo >= 0) v = small ? ((g[i][hiB] & 15) << 4) | (g[i][lo] & 15) : (g[i][hiB] << 7) | g[i][lo];
+                else v = g[i][pos[0]];
+                vals.push(v);
+            }
+            if (lo >= 0 && !small) {            // 14-bit: values above 8191 that jump around zero are negatives (Korg)
+                var top = 0, bottom = 16383;
+                for (i = 0; i < vals.length; i++) { top = Math.max(top, vals[i]); bottom = Math.min(bottom, vals[i]); }
+                if (top > 12000 && bottom < 4000) for (i = 0; i < vals.length; i++) if (vals[i] > 8191) vals[i] -= 16384;
+            }
+        }
+    }
+    knobs[sel].ck = ckOn;
+    setEntry(text, ckOn);
+    if (!parsed[sel]) return;                   // setEntry said what was wrong
+    var c = knobs[sel], a = vals[0], b = vals[0];
+    for (i = 1; i < vals.length; i++) { a = Math.min(a, vals[i]); b = Math.max(b, vals[i]); }
+    if (parsed[sel].kind === "pb") { a = -8192; b = 8191; }            // a bend wheel: the whole range
+    if (b > a) { c.min = a; c.max = b; }
+    moveTo(sel, posOf(sel, vals[vals.length - 1]));                  // the knob goes where the synth's knob is
+    outlet(1, ["v" + sel, "set", String(valueOf(sel))]);
+    showKnob(sel); showEditor(); store();
+    status("LEARNED " + tag(sel) + ": " + c.tpl + ", range " + c.min + " to " + c.max + warn);
+}
+
 // ------------------------------------------------------------------ MIDI In: pass-through, monitor, Follow
 function rx(b) {                                // [midiin]: everything but SysEx passes through
     b = b & 255;
@@ -568,6 +717,7 @@ function gotMsg(m) {
     var hi = m[0] & 0xF0;
     if (m[0] !== 0xF0 && (hi === 0x80 || hi === 0x90)) return;        // notes: not shown, not used
     monAdd(m);
+    if (learning) { learnAdd(m); return; }
     follow(m);
 }
 
@@ -699,4 +849,4 @@ function init() {
 }
 
 function anything() { status("Engine got unknown message: " + messagename); }
-function notifydeleted() { flushTask.cancel(); monTask.cancel(); snapTask.cancel(); }
+function notifydeleted() { flushTask.cancel(); monTask.cancel(); snapTask.cancel(); learnTask.cancel(); }
