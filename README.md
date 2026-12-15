@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.1.0 (Max for Live)
+# SysEx Macro Mixer 2.2.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,18 +10,19 @@ Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder)
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
 
-## Snap and presets
+## Snap, On Play and presets
 
 The column on the right:
 
 | Part | What it does |
 |---|---|
 | Snap | Sends every knob's message, one every 20 ms, so the synth matches the knobs (e.g. after loading the set or switching the synth on). Press again to stop |
+| On Play | When on, a Snap happens each time Live starts playing from the start of the song (song position under half a beat), so the synth is set up when the song begins. Starting in the middle of the song sends nothing. This is what the Cubase manual did with setup SysEx in a count-in bar. Saved with the set, and a Live parameter (**Snap On Play**) |
 | Store, 1–8 | Preset slots. **Store**, then a slot, keeps the value of every knob there (a stored slot shows `*`). Clicking a slot recalls it: the knobs move, then the values are sent one every 20 ms, each knob once. The last recalled slot stays lit |
 
 - Presets keep values, not messages: editing a knob's message keeps its stored values. A deleted knob is skipped.
 - The slots are Live parameters (**Preset 1–8**), so a recall can be automated. With automation arm on, Live records the knob moves of a recall.
-- Moving the knobs when the set loads sends nothing: press **Snap**.
+- Moving the knobs when the set loads sends nothing: press **Snap**, or turn on **On Play**.
 - Presets are saved with the Live set.
 
 ## Edit mode
@@ -110,6 +111,7 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
 - Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).
 - A preset recall moves the knobs without each one sending on its own, then sends them paced. Check that the synth gets each message once.
+- On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`. Play from the start sends; play from the middle doesn't.
 - SysEx reaches the synth from `[midiout]`.
 
 ---
