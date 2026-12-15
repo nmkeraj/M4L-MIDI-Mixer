@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.6.1 (Max for Live)
+# SysEx Macro Mixer 2.7.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -6,7 +6,7 @@ Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder)
 
 ## Knobs
 
-- 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in the editor) removes the knob being edited. The knobs in use are packed in order, 8 per row.
+- 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in the editor) removes the knob being edited. The device has 2 rows of 8 places; put each knob where you want it with **Place** in the editor.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
 - The device is narrow: the knobs, then **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots. **Double-click a knob's name** to open its editor in a floating window, as EQ Eight opens its large window. Close the window when you're done.
@@ -39,9 +39,25 @@ Double-click a knob's name to open the editor for that knob. With the window ope
 | Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
 | Snap | The same as the device's Snap: sends every knob's message, paced, so the synth matches the knobs. Handy while editing |
 | Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
+| Group | **-** (none) or **A–D**. See *Groups* |
+| Place | Where the knob sits on the device: **R1 C1** … **R2 C8** (row, column). Gaps are fine. A knob already in that place swaps with it |
 | Sends | The bytes the knob sends at its current value, in hex |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
 | Status line | What just happened (errors, Learn, presets, Jump/Pickup) |
+
+### Groups
+
+Knobs in the same group (A, B, C or D) move together: move one and the others go to the same place in **their own** range, from From (0 %) to To (100 %).
+
+| K1 `CC 1 74 x`, 0..127 | K2 Korg `xl xh`, −99..+99 | K3 `PB 1 x`, ±8192 | K4 `CC 1 7 x`, 100..0 |
+|---|---|---|---|
+| 0 % → 0 | −99 | −8192 | 100 |
+| 50 % → 64 | 0 | 0 | 50 |
+| 100 % → 127 | +99 | +8191 | 0 |
+
+- The value under a grouped knob starts with its group letter (`A  64`).
+- Any knob of the group can lead, by hand or by automation. Automate only one knob of a group, or they fight. With automation arm on, Live may also record the knobs that follow.
+- Messages from the synth (Follow), preset recalls and Snap move only their own knob.
 
 ### Messages
 

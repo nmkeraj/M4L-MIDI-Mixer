@@ -26,7 +26,7 @@
 //      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn]
+// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn place grp]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.6.1";
+var VERSION = "v2.7.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -63,7 +63,9 @@ var pickupMode = false, picked = [], lastIn = [];    // Jump / Pickup: picked[k]
 for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; picked[i0] = false; lastIn[i0] = null; }
 
 // ------------------------------------------------------------------ helpers
-function defKnob(k, on) { return { on: !!on, name: "Knob " + (k + 1), tpl: "", ck: 0, min: 0, max: 127 }; }
+function defKnob(k, on) { return { on: !!on, name: "Knob " + (k + 1), tpl: "", ck: 0, min: 0, max: 127, cell: -1, grp: 0 }; }
+var GROUPS = ["-", "A", "B", "C", "D"], ROWS = 2;
+function vlab(k, t) { outlet(1, ["v" + k, "set", (knobs[k].grp ? GROUPS[knobs[k].grp] + "  " : "") + t]); }   // value label, with the group letter
 function hx(b) { return (b < 16 ? "0" : "") + b.toString(16).toUpperCase(); }
 function hexs(m) { var r = [], i; for (i = 0; i < m.length; i++) r.push(hx(m[i])); return r.join(" "); }
 function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -249,13 +251,22 @@ function p(k, x) {                              // a knob moved (hand or automat
     if (!ready) return;
     var v = valueOf(k);
     if (!quiet && v !== lastSent[k]) picked[k] = false;      // moved here: the synth's knob no longer matches
-    outlet(1, ["v" + k, "set", knobs[k].tpl ? String(v) : "-"]);
+    vlab(k, knobs[k].tpl ? String(v) : "-");
     if (k === sel && editMode) showSends();
+    if (!quiet && knobs[k].grp) drag(k);
     if (!parsed[k] || v === lastSent[k]) return;
     if (!pending[k]) { pending[k] = true; pendingOrder.push(k); }
     if (flushArmed) return;
     var wait = RATE - (now() - lastFlush);
     if (wait <= 0) flush(); else { flushArmed = true; flushTask.schedule(wait); }
+}
+
+function drag(k) {                              // a group: the other knobs go to the same place in their own range (0-100 %)
+    for (var j = 0; j < NK; j++) {
+        if (j === k || !knobs[j].on || knobs[j].grp !== knobs[k].grp || xs[j] === xs[k]) continue;
+        picked[j] = false;
+        quiet = true; outlet(3, [j, xs[k]]); quiet = false;          // the dial moves, and p() sends its message
+    }
 }
 
 function flush() {
@@ -400,7 +411,7 @@ function showKnob(k) {
     var c = knobs[k];
     outlet(1, ["n" + k, "text", c.name]);
     outlet(1, ["n" + k, "texton", c.name]);
-    outlet(1, ["v" + k, "set", c.tpl ? String(valueOf(k)) : "-"]);
+    vlab(k, c.tpl ? String(valueOf(k)) : "-");
     outlet(1, ["d" + k, "_parameter_shortname", c.name]);      // the name Live shows for automation
 }
 
@@ -421,6 +432,7 @@ function showEditor() {
     outlet(0, ["range", "set", r]);
     showInd(parsed[sel]);
     showSends();
+    showPlace();
 }
 
 function showInd(pr, err) {                     // HEX / DEC indicator
@@ -437,18 +449,50 @@ function showSends() {
 }
 
 // show the knobs that are on, packed in order, 8 per row; the editor only in Edit mode
-function layout() {
-    var pos = 0, k;
-    for (k = 0; k < NK; k++) {
+function layout() {                             // each knob sits in its own place: 2 rows of 8
+    fixCells();
+    for (var k = 0; k < NK; k++) {
         var on = knobs[k].on;
         tp(on ? "show" : "hide", "kn" + k); tp(on ? "show" : "hide", "kd" + k); tp(on ? "show" : "hide", "kv" + k);
         if (!on) continue;
-        var x = 4 + (pos % ROW) * 52, y = Math.floor(pos / ROW) * 85;
+        var cell = knobs[k].cell, x = 4 + (cell % ROW) * 52, y = Math.floor(cell / ROW) * 85;
         tp("sendbox", "kn" + k, "presentation_rect", x + 2, y + 1, 48, 14);
         tp("sendbox", "kd" + k, "presentation_rect", x + 7, y + 16, 38, 40);
         tp("sendbox", "kv" + k, "presentation_rect", x, y + 58, 50, 13);
-        pos++;
     }
+}
+
+function fixCells() {                           // every knob in use gets a free place (the first free one if it has none)
+    var used = {}, k, c;
+    for (k = 0; k < NK; k++) {
+        c = knobs[k].cell;
+        if (!knobs[k].on) { knobs[k].cell = -1; continue; }
+        if (c < 0 || c >= NK || used[c]) knobs[k].cell = -1; else used[c] = true;
+    }
+    for (k = 0; k < NK; k++) if (knobs[k].on && knobs[k].cell < 0) {
+        for (c = 0; used[c]; c++);
+        knobs[k].cell = c; used[c] = true;
+    }
+}
+
+function place(i) {                             // the Place menu (R1 C1 .. R2 C8): move the knob; a knob already there swaps with it
+    var to = clip(i | 0, 0, ROWS * ROW - 1), from = knobs[sel].cell;
+    for (var j = 0; j < NK; j++) if (j !== sel && knobs[j].on && knobs[j].cell === to) { knobs[j].cell = from; status(tag(sel) + " swapped places with " + tag(j) + " " + knobs[j].name); }
+    knobs[sel].cell = to;
+    layout(); showPlace(); store();
+}
+function showPlace() {
+    outlet(0, ["place", "set", knobs[sel].cell]);
+    outlet(0, ["grp", "set", knobs[sel].grp]);
+}
+
+function group(i) {                             // the Group menu: - (none), A, B, C, D
+    var c = knobs[sel]; c.grp = clip(i | 0, 0, GROUPS.length - 1);
+    vlab(sel, c.tpl ? String(valueOf(sel)) : "-");
+    store();
+    if (!c.grp) { status(tag(sel) + " is in no group"); return; }
+    var n = 0; for (var j = 0; j < NK; j++) if (knobs[j].on && knobs[j].grp === c.grp) n++;
+    status("Group " + GROUPS[c.grp] + ": " + n + " knob" + (n === 1 ? "" : "s") + ". Moving one moves the others to the same % of their range");
 }
 
 // ------------------------------------------------------------------ Snap and presets
@@ -518,7 +562,7 @@ function recallSlot(k) {
         xs[i] = posOf(i, vals[i]);
         lastSent[i] = valueOf(i); picked[i] = false;
         outlet(3, [i, xs[i]]);                  // Live records the move when automation is armed
-        outlet(1, ["v" + i, "set", String(valueOf(i))]);
+        vlab(i, String(valueOf(i)));
     }
     quiet = false;
     activeSlot = k;
@@ -673,7 +717,7 @@ function finishLearn() {
     if (b > a) { c.min = a; c.max = b; }
     moveTo(sel, posOf(sel, vals[vals.length - 1]));                  // the knob goes where the synth's knob is
     picked[sel] = true; lastIn[sel] = vals[vals.length - 1];
-    outlet(1, ["v" + sel, "set", String(valueOf(sel))]);
+    vlab(sel, String(valueOf(sel)));
     showKnob(sel); showEditor(); store();
     status("LEARNED " + tag(sel) + ": " + c.tpl + ", range " + c.min + " to " + c.max + warn);
 }
@@ -783,14 +827,14 @@ function follow(m) {                            // the synth sent a knob's messa
         if (pickupMode && !picked[k] && !catches(k, v)) {
             var cur = valueOf(k);
             lastIn[k] = v;
-            outlet(1, ["v" + k, "set", (v < cur ? "^ " : "v ") + cur]);   // turn the synth's knob up / down to here
+            vlab(k, (v < cur ? "^ " : "v ") + cur);   // turn the synth's knob up / down to here
             pass = false;
             continue;
         }
         picked[k] = true; lastIn[k] = v;
         xs[k] = posOf(k, v);
         lastSent[k] = valueOf(k);
-        outlet(1, ["v" + k, "set", String(lastSent[k])]);
+        vlab(k, String(lastSent[k]));
         quiet = true; outlet(3, [k, xs[k]]); quiet = false;          // Live records it when automation is armed
         if (k === sel && editMode) showSends();
     }
@@ -807,14 +851,14 @@ function catches(k, v) {                        // Pickup: does the synth's knob
 
 function pickup(v) {                            // the Jump / Pickup switch
     pickupMode = !!(+v);
-    for (var k = 0; k < NK; k++) { picked[k] = false; lastIn[k] = null; if (ready && knobs[k].on) outlet(1, ["v" + k, "set", knobs[k].tpl ? String(valueOf(k)) : "-"]); }
+    for (var k = 0; k < NK; k++) { picked[k] = false; lastIn[k] = null; if (ready && knobs[k].on) vlab(k, knobs[k].tpl ? String(valueOf(k)) : "-"); }
     if (ready) status(pickupMode ? "Pickup: a synth knob moves ours only after it reaches our value" : "Jump: a synth knob moves ours at once");
 }
 
 // ------------------------------------------------------------------ state (hidden [pattr] blob in the Live set)
 function store() {
     var ks = [];
-    for (var k = 0; k < NK; k++) { var c = knobs[k]; ks.push(c.on ? [c.name, c.tpl, c.ck, c.min, c.max] : 0); }
+    for (var k = 0; k < NK; k++) { var c = knobs[k]; ks.push(c.on ? [c.name, c.tpl, c.ck, c.min, c.max, c.cell, c.grp] : 0); }
     var s = encodeURIComponent(JSON.stringify({ v: 2, sel: sel, k: ks, p: presets, a: activeSlot })).replace(/%20/g, "+");
     if (s === lastStore) return;
     lastStore = s;
@@ -834,6 +878,7 @@ function restore() {
         if (d) {
             knobs[k].name = String(d[0]); knobs[k].tpl = String(d[1] || ""); knobs[k].ck = d[2] ? 1 : 0;
             knobs[k].min = +d[3] || 0; knobs[k].max = typeof d[4] === "number" ? d[4] : 127;
+            knobs[k].cell = typeof d[5] === "number" ? d[5] : -1; knobs[k].grp = clip(d[6] | 0, 0, GROUPS.length - 1);
         }
         var pr = knobs[k].tpl ? parseEntry(knobs[k].tpl, knobs[k].ck) : null;
         parsed[k] = pr && !pr.err ? pr : null;
