@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.7.0 (Max for Live)
+# SysEx Macro Mixer 2.7.1 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -41,7 +41,6 @@ Double-click a knob's name to open the editor for that knob. With the window ope
 | Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
 | Group | **-** (none) or **A–D**. See *Groups* |
 | Place | Where the knob sits on the device: **R1 C1** … **R2 C8** (row, column). Gaps are fine. A knob already in that place swaps with it |
-| Sends | The bytes the knob sends at its current value, in hex |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
 | Status line | What just happened (errors, Learn, presets, Jump/Pickup) |
 

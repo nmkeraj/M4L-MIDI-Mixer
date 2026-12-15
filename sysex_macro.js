@@ -26,7 +26,7 @@
 //      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn place grp]
+// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.7.0";
+var VERSION = "v2.7.1";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -441,12 +441,7 @@ function showInd(pr, err) {                     // HEX / DEC indicator
     ui("ind", (pr.hex ? "HEX " : "DEC ") + pr.label);
 }
 
-function showSends() {
-    var pr = parsed[sel];
-    if (!pr) { ui("sends", "Sends: -   (SysEx: F0 .. xx .. F7 in hex.  CC 1 7 x, PB 1 x, PC 1 x in decimal)"); return; }
-    var v = valueOf(sel);
-    ui("sends", "Sends (" + v + "): " + hexs(build(pr, sel, v)));
-}
+function showSends() {}                         // (the Sends line was removed from the editor in 2.7.1)
 
 // show the knobs that are on, packed in order, 8 per row; the editor only in Edit mode
 function layout() {                             // each knob sits in its own place: 2 rows of 8

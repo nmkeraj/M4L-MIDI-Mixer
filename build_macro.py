@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.7.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.7.1
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -139,16 +139,15 @@ comment("Place", 2450, 640, [X + 172, 88, 34, 16], fontsize=9.0)
 eplc = ui("umenu", 2450, 660, [X + 206, 86, 70, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", fontsize=9.0)
 ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
 
-esnd = comment("Sends: -", 1900, 700, [X, 108, 342, 14], varname="e_sends", fontsize=9.0)
 
 # the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
-mon = ui("chooser", 2100, 700, [X, 124, 342, 96], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
+mon = ui("chooser", 2100, 700, [X, 108, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
 st = comment("Macro Mixer", 2300, 700, [X, 224, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
 
 ED_W, ED_H = X + 342 + 4, 242
 for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
-        ("ind", eind), ("range", erng), ("from", efr), ("to", eto), ("sends", esnd), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp)]):
+        ("ind", eind), ("range", erng), ("from", efr), ("to", eto), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp)]):
     fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
           "classnamespace": "box", "rect": [200.0, 200.0, float(ED_W), float(ED_H)], "openinpresentation": 1,
@@ -190,7 +189,7 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
-r0keys = "status tag nametext entry ck ind range from to sends mon store edwin tp storebtn gettime learnbtn place grp".split()
+r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp".split()
 r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
 local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst}
