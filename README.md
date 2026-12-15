@@ -1,4 +1,104 @@
-# SysEx MIDI Mixer 1.5.0 (Max for Live)
+# SysEx Macro Mixer 2.0.0 (Max for Live)
+
+A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
+
+Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder), `build_macro.py` (regenerates the .amxd).
+
+## Knobs
+
+- 8 knobs to start with, up to 16. **+** adds a knob. In Edit mode, **Delete** removes the selected knob. The knobs in use are packed in order, 8 per row.
+- The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
+- The value under each knob is the value sent, in decimal.
+
+## Edit mode
+
+Turn on **Edit**, then click a knob's name (or move the knob) to select it. The editor shows:
+
+| Part | What it does |
+|---|---|
+| K2, name | The selected knob and its name |
+| HEX / DEC | Shows how the message is read: **HEX SysEx**, or **DEC CC**, **DEC Pitch bend** … It follows what you type, so there is no switch to set |
+| Message window | The message. Type or paste it, then press **Enter** |
+| Ck | Roland checksum on/off (SysEx only). On: the checksum is worked out and put before F7, so the message is typed without it |
+| Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
+| Sends | The bytes the knob sends at its current value, in hex |
+| Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
+
+### Messages
+
+**SysEx is hex** and starts with `F0`. Write `xx` (lowercase is fine) where the value goes:
+
+```
+F0 41 10 16 12 04 00 00 25 xx F7          Ck on: sends F0 41 10 16 12 04 00 00 25 40 17 F7 at 64
+F0 42 30 19 41 00 00 xl xh F7             14-bit value, low 7 bits first (xh xl = high first)
+F0 43 10 01 22 nh nl F7                   value as two nibbles
+```
+
+`Ck` can also be typed in the message to put the checksum somewhere else. The Ck switch then shows on, and switching it off removes it.
+
+**Everything else is decimal** and starts with a word:
+
+| Message | Meaning | Range when you type it |
+|---|---|---|
+| `CC 1 7 x` | Control change, channel 1, controller 7 | 0 … 127 |
+| `PB 1 x` | Pitch bend, channel 1 | −8192 … +8191 (centre 0); with 0 … 16383 the raw value is sent |
+| `PC 1 x` | Program change | 0 … 127 |
+| `AT 1 x` | Channel aftertouch | 0 … 127 |
+| `PAT 1 60 x` | Poly aftertouch, key 60 | 0 … 127 |
+| `NRPN 1 1234 x` | NRPN parameter 1234 (0–16383), sent as CC 99, 98, 6 (and 38 when the range goes over 127) | 0 … 16383 |
+| `RPN 1 0 x` | RPN 0 (bend range) | 0 … 16383 |
+
+Channels are 1–16. `x` can also stand in another field, e.g. `CC 1 x 127` sweeps the controller number.
+
+Mistakes are named in the status line, e.g. "'qq' is not a hex byte", "SysEx must end with F7", "notes are not supported". Hex channel messages (`B0 07 xx`) get a hint to type `CC 1 7 x`.
+
+### Copy from the monitor
+
+Click a monitor line (in Edit mode) to copy it into the selected knob's message:
+
+- CC, pitch bend, program, aftertouch: the value becomes `x` (e.g. `CC 1 74 87` → `CC 1 74 x`).
+- Roland SysEx with a correct checksum: the checksum is removed, **Ck** is switched on, and the last data byte becomes `xx`. Check that this is the value byte.
+- Other SysEx: copied as it is. Replace the value byte with `xx`.
+
+You can also copy and paste text with the system keys (Ctrl+C / Ctrl+V) in the message window. See *Not yet tested in Live*.
+
+### Range (suggestions)
+
+| Menu | Use |
+|---|---|
+| 0 .. 127 | CCs, most SysEx parameters |
+| 0 .. 100 | Roland/Korg levels shown 0–100 |
+| 0 .. 99 | Yamaha DX/TX, Korg M1 |
+| -64 .. +63 | Signed 7-bit (sent as two's complement in SysEx) |
+| -99 .. +99 | Korg signed parameters |
+| -50 .. +50 | Fine tune, balance |
+| 0 .. 1 (off/on) | On/off parameters: the knob works as a switch |
+| 127 .. 0 (reversed) | Knob turned up sends less |
+| 0 .. 16383 (14-bit) | `xh xl`, NRPN, raw pitch bend |
+| -8192 .. +8191 (14-bit) | Pitch bend, signed 14-bit SysEx |
+| Custom | Any From and To, also reversed |
+
+Negative values are sent as two's complement in SysEx (−1 = 7F with `xx`). A Roland parameter that the synth shows as −64…+63 is usually sent as 0…127: use 0 .. 127 for it. If a range doesn't fit the message (e.g. −8192 with `xx`), the status line warns.
+
+### Follow
+
+When the synth sends a message a knob sends, the knob moves to it (with automation arm on, Live records it). NRPN/RPN knobs don't follow.
+
+## Not yet tested in Live
+
+The js engine was tested outside Max. The patch is generated and hasn't been opened in Live. Please check:
+
+- **Copy/paste** (Ctrl+C, Ctrl+V, Ctrl+X) in the message window. Live may take these keys before the device does. If it does, the monitor click still copies events into the message window.
+- **Enter** in the message window and the name box applies the text (`textedit` with `keymode` 1).
+- **Showing and hiding**: Edit shows and hides the editor, the monitor grows in Play mode, and **+**/**Delete** show and hide knobs. This is done with `[thispatcher]` scripting (`script show/hide/sendbox`).
+- Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
+- The monitor (`chooser`) lists incoming events, and a click on a line copies it.
+- Settings come back after you save and reopen the set (hidden `[pattr]` blob).
+- SysEx reaches the synth from `[midiout]`.
+
+---
+
+# Previous device: SysEx MIDI Mixer 1.5.0
 
 A MIDI mixer for hardware synths, in the spirit of the old Atari Cubase MIDI Mixer: SysEx, CCs, program changes and NRPNs.
 Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmkeraj/M4L-Ableton-SysEx`), with the same "thin patch + js engine + build script" structure.
@@ -15,13 +115,13 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 - **Follow:** when the synth sends a message that matches a control, the control moves with it. With automation arm on, Live records it.
 - Settings are saved in the Live set. Notes and CCs pass through. Incoming SysEx is never echoed back.
 
-## Install
+### Install
 
 1. Keep `SysEx_MIDI_Mixer.amxd` and `sysex_mixer.js` in the same folder (or freeze the device in Max). Don't rename `sysex_mixer.js`: the device loads it by that name.
 2. Drag the .amxd onto a MIDI track. Set MIDI From and MIDI To to your synth, and arm the track (or set Monitor to In).
 3. In Live Settings > Link, Tempo & MIDI, turn on **Track** for the synth's input and output ports. Don't set the synth as a Control Surface, and close MIDI-OX.
 
-## Use
+### Use
 
 | Part | What it does |
 |---|---|
@@ -43,7 +143,7 @@ Built on the SysEx Dump Send 2.0.0 engine (formerly SysEx Record Send; repo `nmk
 | MIDI In | On (default): notes and CCs pass through, and incoming SysEx and CCs drive Follow and Learn. Off: everything from the synth is ignored. Sending still works. Saved with the set |
 | Rate ms | Minimum time between messages while a control moves (default 20). Raise it if an old synth chokes; the Cubase manual advice was 20–40 ms between SysEx messages |
 
-### Message tokens
+#### Message tokens
 
 Separate tokens with spaces. Case doesn't matter.
 
@@ -79,7 +179,7 @@ Sustain switch:         B0 40 xx                              switch, from 0 to 
 
 Running status is allowed (`B0 64 02 65 00 …` is sent as `B0 64 02 B0 65 00 …`).
 
-### Bit-mask switches
+#### Bit-mask switches
 
 Some synths pack several on/off settings into one byte. On the D-110, the partial mute byte (`04 00 0C`) has one bit per partial. Set up S1–S4 like this:
 
@@ -94,7 +194,7 @@ With S1 and S3 on, the byte is 1 + 4 = 05. A switch only changes its own bit, an
 
 Bit-mask switches are not a Cubase feature, so Import never creates them. The D-110 map's own Solo switches are plain toggles (see *Importing Cubase maps*). To get per-partial on/off instead, change their messages to `bit` as above.
 
-## Master groups
+### Master groups
 
 As in the Cubase MIDI Mixer (handbook, 12.15.1), a master control moves the other controls of its group. Example, a master volume for parts 1–8:
 
@@ -111,7 +211,7 @@ As in the Cubase MIDI Mixer (handbook, 12.15.1), a master control moves the othe
 - A preset recall, a page change, or the synth moving the master (Follow) doesn't drag the group: each control goes to its own value.
 - Switches can be members (on above half way). One-shot buttons can't be in a group.
 
-## Importing Cubase maps
+### Importing Cubase maps
 
 **Import map** reads the mixer maps of the Atari Cubase MIDI Mixer (`.mix`, the `S400` format). About 130 maps are in `Atari/Atari-Cubase-Mixer-Maps.zip`, for example `roland/d110tone.mix` (a D-110 tone editor with 98 controls).
 
@@ -125,19 +225,19 @@ As in the Cubase MIDI Mixer (handbook, 12.15.1), a master control moves the othe
 - Master groups in maps are not imported yet: the bytes that hold them still need checking against maps saved from Cubase.
 - Live automation belongs to the control (Enc 1, Fader 3 …), not to the page. Changing pages while automation plays sends that automation to the new page's messages.
 
-## Automation
+### Automation
 
 The 24 controls are Live parameters named **Enc 1–8**, **Fader 1–8** and **Switch 1–8**. The preset slots are **Preset 1–8**. You can automate them, map them to a controller, or use them in clip envelopes. Live sees each control as 0–100 %. The device turns that into the From–To range and shows the real value under the control.
 
 Moving the controls when the set loads sends nothing. Press **Snap** to send the whole mix to the synth, or turn on **On Play** to send it each time the song plays from the start.
 
-## Files
+### Files
 
 - `SysEx_MIDI_Mixer.amxd`: the device
 - `sysex_mixer.js`: all the logic (Max `js`, ES5)
 - `build_amxd.py`: regenerates the .amxd (`python build_amxd.py`)
 
-## Not yet tested in Live
+### Not yet tested in Live
 
 The js engine was tested outside Max (message filling, Roland checksum, 14-bit signed values, CC/program/NRPN with running status, channel override, toggle and one-shot switches, Learn and Follow for SysEx and CC, throttling, state save/restore). The patch was generated by the build script and hasn't been opened in Live yet. Please check these:
 
