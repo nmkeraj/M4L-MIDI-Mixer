@@ -19,7 +19,7 @@ Turn on **Edit**, then click a knob's name (or move the knob) to select it. The 
 | K2, name | The selected knob and its name |
 | HEX / DEC | Shows how the message is read: **HEX SysEx**, or **DEC CC**, **DEC Pitch bend** … It follows what you type, so there is no switch to set |
 | Message window | The message. Type or paste it, then press **Enter** |
-| Ck | Roland checksum on/off (SysEx only). On: the checksum is worked out and put before F7, so the message is typed without it |
+| Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
 | Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
 | Sends | The bytes the knob sends at its current value, in hex |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
@@ -29,12 +29,13 @@ Turn on **Edit**, then click a knob's name (or move the knob) to select it. The 
 **SysEx is hex** and starts with `F0`. Write `xx` (lowercase is fine) where the value goes:
 
 ```
-F0 41 10 16 12 04 00 00 25 xx F7          Ck on: sends F0 41 10 16 12 04 00 00 25 40 17 F7 at 64
+F0 41 10 16 12 04 00 00 25 xx F7          press Ck on: it becomes ... 25 xx Ck F7
+                                          and sends F0 41 10 16 12 04 00 00 25 40 17 F7 at 64
 F0 42 30 19 41 00 00 xl xh F7             14-bit value, low 7 bits first (xh xl = high first)
 F0 43 10 01 22 nh nl F7                   value as two nibbles
 ```
 
-`Ck` can also be typed in the message to put the checksum somewhere else. The Ck switch then shows on, and switching it off removes it.
+You can also type `Ck` yourself (anywhere, case doesn't matter): the Ck switch then turns on. While Ck is on, a message typed without `Ck` gets it before F7.
 
 **Everything else is decimal** and starts with a word:
 
@@ -57,7 +58,7 @@ Mistakes are named in the status line, e.g. "'qq' is not a hex byte", "SysEx mus
 Click a monitor line (in Edit mode) to copy it into the selected knob's message:
 
 - CC, pitch bend, program, aftertouch: the value becomes `x` (e.g. `CC 1 74 87` → `CC 1 74 x`).
-- Roland SysEx with a correct checksum: the checksum is removed, **Ck** is switched on, and the last data byte becomes `xx`. Check that this is the value byte.
+- Roland SysEx with a correct checksum: the checksum byte becomes `Ck` (Ck switch on), and the last data byte becomes `xx`. Check that this is the value byte.
 - Other SysEx: copied as it is. Replace the value byte with `xx`.
 
 You can also copy and paste text with the system keys (Ctrl+C / Ctrl+V) in the message window. See *Not yet tested in Live*.

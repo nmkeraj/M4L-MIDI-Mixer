@@ -5,7 +5,8 @@
 // Edit mode: click a knob's name to edit it. The entry window takes the message:
 //   SysEx, in hex (starts with F0):  F0 41 10 16 12 04 00 00 25 xx F7      xx = the value
 //        xh xl  14-bit value (high 7 bits, low 7 bits)     nh nl  value as two nibbles
-//        Ck switch on: the Roland checksum is worked out and put before F7 (or where "Ck" is typed)
+//        Ck switch on: the message shows Ck before F7 and the Roland checksum is worked out there
+//        (type Ck somewhere else to move it; switch Ck off to take it out)
 //   Everything else, in decimal (starts with a word):
 //        CC 1 7 x          control change: channel 1, controller 7
 //        PB 1 x            pitch bend, channel 1 (range -8192 to 8191, or 0 to 16383)
@@ -338,9 +339,7 @@ function setEntry(text, ckOn) {
         }
     }
     c.ck = pr.ckOn ? 1 : 0;
-    // keep the typed Ck position; with the switch, the checksum is put before F7 when sending, not written in the text
-    var shown = parseEntry(text, false);
-    c.tpl = entryText(shown);
+    c.tpl = entryText(pr);                      // Ck on: the message shows Ck where the checksum goes (before F7 unless typed elsewhere)
     parsed[sel] = pr; lastSent[sel] = null;
     showKnob(sel); showEditor(); store();
     status(tag(sel) + ": " + pr.label + " set" + (pr.hasV ? "" : " - no x in it, it always sends the same bytes") + rangeWarn(sel));
@@ -522,7 +521,7 @@ function mon() {                                // a monitor line was clicked: c
             var b = m.slice(0, m.length - 2), w = [];
             for (var i = 0; i < b.length; i++) w.push(i === b.length - 1 ? "xx" : hx(b[i]));
             w.push("F7"); text = w.join(" "); ckOn = 1;
-            note = " - Roland: the value byte is xx, Ck on (check the value position)";
+            note = " - Roland: value byte = xx, checksum = Ck (check the value position)";
         } else { text = hexs(m); note = " - now replace the value byte with xx"; }
     } else {
         var parts = words(monText(m));
@@ -531,7 +530,7 @@ function mon() {                                // a monitor line was clicked: c
     }
     knobs[sel].ck = ckOn;
     setEntry(text, ckOn);
-    if (parsed[sel]) status(tag(sel) + ": " + text + note);
+    if (parsed[sel]) status(tag(sel) + ": " + knobs[sel].tpl + note);
 }
 
 function isRolandDT1(m) {
