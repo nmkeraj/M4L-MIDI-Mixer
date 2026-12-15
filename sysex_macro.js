@@ -1,4 +1,4 @@
-// sysex_macro.js  -  v2.1.0 for SysEx_Macro_Mixer.amxd
+// sysex_macro.js  -  v2.2.0 for SysEx_Macro_Mixer.amxd
 // A macro panel for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
@@ -15,13 +15,15 @@
 //        NRPN 1 1234 x     NRPN parameter 1234 (0-16383)          RPN 1 0 x     RPN 0 (bend range)
 //   Notes are not supported.
 // Snap sends every knob's message (one every 20 ms) to put the synth where the knobs are.
+// On Play: a Snap each time Live starts playing from the start of the song (not from the middle).
 // Presets: Store, then a slot 1-8 keeps every knob's value; a slot recalls it (the knobs move, then the values are sent).
 // The monitor lists what arrives at MIDI In in the same form: click a line to put it in the entry window.
 //
 // In:  init, rx <byte> (midiin), sx <byte> (sysexin), p <k> <0..1> (knob), pick <k> (knob name clicked),
 //      edit 0/1, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
-//      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>, restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn]
+//      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
+//      autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
+// Out: 0 -> [route status tag nametext entry ck ind range from to sends mon store editbtn tp storebtn gettime]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -30,7 +32,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.1.0";
+var VERSION = "v2.2.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -49,7 +51,7 @@ var monList = [], monDirty = false;
 var monTask = new Task(showMon, this);
 var rs = 0, rbuf = [], rneed = 0, sxbuf = null;
 var NP = 8, presets = [], activeSlot = -1, storeMode = false;    // presets[k] = [value per knob] or null
-var snapList = [], snapping = false, snapDone = "";
+var snapList = [], snapping = false, snapDone = "", autoSnap = false;
 var snapTask = new Task(snapStep, this);
 
 for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; }
@@ -473,6 +475,19 @@ function snapStep() {
     send(snapList.shift());
     if (snapList.length === 0) { snapping = false; status(snapDone); return; }
     snapTask.schedule(Math.max(RATE, 10));
+}
+
+function autosnap(v) {                          // On Play switch
+    autoSnap = !!(+v);
+    if (ready) status(autoSnap ? "On Play: the knobs are sent each time Live plays from the start" : "On Play off");
+}
+
+function playing(v) {                           // Live's transport started or stopped
+    if (+v && autoSnap && ready) outlet(0, ["gettime", "bang"]);     // ask live.object where playback starts
+}
+
+function songtime(t) {                          // where playback started, in beats
+    if (+t < 0.5) startSnap("Play from the start: ");
 }
 
 function storemode(v) {
