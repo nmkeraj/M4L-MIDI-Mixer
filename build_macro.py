@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.6.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.6.1
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -113,6 +113,9 @@ rte = obj("route text", 1900, 590, nout=2); pe = obj("prepend entry", 1900, 620)
 eck = ui("live.text", 2100, 560, [X + 296, 24, 46, 18], 2, ["", "float"], text="Ck off", texton="Ck on", mode=1,
          fontsize=9.0, varname="e_ck", **param("Checksum", parameter_invisible=2))
 pck = obj("prepend ck", 2100, 590); line(eck,0,pck); tojs(pck)
+esn = ui("live.text", 2100, 650, [X + 296, 43, 46, 17], 2, ["", "float"], text="Snap", texton="Snap", mode=0,
+         fontsize=9.0, varname="e_snap", **param("Editor Snap Button", parameter_invisible=2))
+rbs = obj("route bang", 2100, 680, nout=2); msn = msg("snap", 2100, 705); line(esn,0,rbs); line(rbs,0,msn); tojs(msn)
 
 comment("Range", 2300, 560, [X, 66, 36, 16], varname="e_rlab", fontsize=9.0)
 erng = ui("umenu", 2300, 590, [X + 36, 64, 132, 18], 3, ["int", "", ""], items=["0", "..", "127"], varname="e_range",

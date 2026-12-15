@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.6.0 (Max for Live)
+# SysEx Macro Mixer 2.6.1 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -37,6 +37,7 @@ Double-click a knob's name to open the editor for that knob. With the window ope
 | HEX / DEC | Shows how the message is read: **HEX SysEx**, or **DEC CC**, **DEC Pitch bend** … It follows what you type, so there is no switch to set |
 | Message window | The message. Type or paste it, then press **Enter** |
 | Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
+| Snap | The same as the device's Snap: sends every knob's message, paced, so the synth matches the knobs. Handy while editing |
 | Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
 | Sends | The bytes the knob sends at its current value, in hex |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
