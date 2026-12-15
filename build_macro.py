@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.4.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.5.0
 # A macro panel: up to 16 knobs, an Edit mode with a message window, and a MIDI In monitor.
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -81,9 +81,9 @@ for i, key in enumerate(keys):
 # ---------------------------------------------------------------- right panel: Edit, +, the editor, the monitor
 X = 4 + ROW * KW + 4
 edb = ui("live.text", 1700, 400, [X, 2, 36, 18], 2, ["", "float"], text="Edit", texton="Edit", mode=1, fontsize=9.0,
-         **param("Edit Mode", parameter_invisible=2))
+         varname="b_edit", **param("Edit Mode", parameter_invisible=2))
 ped = obj("prepend edit", 1700, 430); line(edb,0,ped); line(ped,0,js)
-button("+", [X + 40, 2, 20, 18], 1800, 400, "add")
+button("+", [X + 40, 2, 20, 18], 1800, 400, "add", var="b_add")
 
 etag = comment("K1", 1900, 400, [X + 64, 4, 26, 16], varname="e_tag", fontface=1)
 ename = ui("textedit", 1900, 430, [X + 90, 2, 72, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
@@ -123,18 +123,18 @@ esnd = comment("Sends: -", 1900, 700, [X, 86, 342, 14], varname="e_sends", fonts
 mon = ui("chooser", 2100, 700, [X, 102, 342, 50], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); line(pmon,0,js)
 
-st = comment("Macro Mixer", 2300, 700, [X, 154, 282, 14], fontsize=9.0, fontface=1)
+st = comment("Macro Mixer", 2300, 700, [X, 154, 282, 14], fontsize=9.0, fontface=1, varname="b_status")
 # Jump / Pickup: what an incoming knob message does when it disagrees with the knob (as on Novation synths)
 pku = ui("live.text", 2300, 740, [X + 286, 153, 56, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
-         fontsize=8.5, **param("Knob Pickup"))
+         fontsize=8.5, varname="b_pickup", **param("Knob Pickup"))
 ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
 
 # ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
 PX = X + 346
-button("Snap", [PX, 2, 44, 15], 2800, 400, "snap")
+button("Snap", [PX, 2, 44, 15], 2800, 400, "snap", var="b_snap")
 # On Play: Snap each time Live starts playing from the start (live.observer is_playing + live.object current_song_time)
 onp = ui("live.text", 2800, 500, [PX, 19, 44, 15], 2, ["", "float"], text="On Play", texton="On Play", mode=1,
-         fontsize=8.5, **param("Snap On Play"))
+         fontsize=8.5, varname="b_onplay", **param("Snap On Play"))
 pas = obj("prepend autosnap", 2800, 530); line(onp,0,pas); line(pas,0,js)
 mpath = msg("path live_set", 2800, 570); lpath = obj("live.path", 2800, 600, nout=3)
 lobs = obj("live.observer @property is_playing", 2800, 640, nin=2, nout=2)
@@ -144,11 +144,11 @@ pst = obj("prepend songtime", 2980, 700); gst = msg("get current_song_time", 298
 line(td,0,mpath); line(mpath,0,lpath); line(lpath,0,lobs,1); line(lpath,0,lobj,1)
 line(lobs,0,pplay); line(pplay,0,js); line(gst,0,lobj); line(lobj,0,rst); line(rst,0,pst); line(pst,0,js)
 stb = ui("live.text", 2900, 400, [PX, 36, 44, 15], 2, ["", "float"], text="Store", texton="Store", mode=1, fontsize=9.0,
-         **param("Preset Store", parameter_invisible=2))
+         varname="b_store", **param("Preset Store", parameter_invisible=2))
 pstm = obj("prepend storemode", 2900, 430); line(stb,0,pstm); line(pstm,0,js)
 for k in range(NP):
     sb = ui("live.text", 3000 + k * 90, 400, [PX, 53 + k * 14.5, 44, 13], 2, ["", "float"], text=str(k+1), texton=str(k+1),
-            mode=1, fontsize=9.0, **param("Preset %d" % (k+1)))
+            mode=1, fontsize=9.0, varname="b_slot%d" % k, **param("Preset %d" % (k+1)))
     psl = obj("prepend slot %d" % k, 3000 + k * 90, 430); line(sb,0,psl); line(psl,0,js)
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 

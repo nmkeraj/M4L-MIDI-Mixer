@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.4.0";
+var VERSION = "v2.5.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -457,9 +457,27 @@ function layout() {
     }
     var ed = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_entry", "e_ck", "e_rlab", "e_range", "e_flab", "e_from", "e_tlab", "e_to", "e_sends"];
     for (var i = 0; i < ed.length; i++) tp(editMode ? "show" : "hide", ed[i]);
-    var X = 4 + ROW * 52 + 4;
-    if (editMode) tp("sendbox", "mon", "presentation_rect", X, 102, 338, 50);
-    else tp("sendbox", "mon", "presentation_rect", X, 24, 338, 128);
+    var X = 4 + ROW * 52 + 4, PX = X + 346, i2;
+    if (editMode) {                             // the full panel
+        tp("show", "mon"); tp("show", "b_status"); tp("show", "b_add");
+        tp("sendbox", "mon", "presentation_rect", X, 102, 338, 50);
+        tp("sendbox", "b_edit", "presentation_rect", X, 2, 36, 18);
+        tp("sendbox", "b_pickup", "presentation_rect", X + 286, 153, 56, 15);
+        column(PX);
+    } else {                                    // Play: collapsed, the buttons sit right after the knobs
+        tp("hide", "mon"); tp("hide", "b_status"); tp("hide", "b_add");
+        var cx = 4 + Math.max(1, Math.min(pos, ROW)) * 52 + 4;
+        tp("sendbox", "b_edit", "presentation_rect", cx, 2, 44, 15);
+        tp("sendbox", "b_pickup", "presentation_rect", cx, 19, 44, 15);
+        column(cx + 48);
+    }
+}
+
+function column(x) {                            // Snap, On Play, Store and the 8 preset slots
+    tp("sendbox", "b_snap", "presentation_rect", x, 2, 44, 15);
+    tp("sendbox", "b_onplay", "presentation_rect", x, 19, 44, 15);
+    tp("sendbox", "b_store", "presentation_rect", x, 36, 44, 15);
+    for (var i = 0; i < NP; i++) tp("sendbox", "b_slot" + i, "presentation_rect", x, 53 + i * 14.5, 44, 13);
 }
 
 // ------------------------------------------------------------------ Snap and presets

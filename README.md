@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.4.0 (Max for Live)
+# SysEx Macro Mixer 2.5.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -9,6 +9,7 @@ Files: `SysEx_Macro_Mixer.amxd`, `sysex_macro.js` (keep them in the same folder)
 - 8 knobs to start with, up to 16. **+** adds a knob. In Edit mode, **Delete** removes the selected knob. The knobs in use are packed in order, 8 per row.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
+- **Play mode is collapsed:** only the knobs, then Edit and Jump/Pickup, then Snap, On Play, Store and the preset slots, right after the last knob column. The editor, monitor and status line appear only in Edit mode. (Live doesn't let a device change its width while it runs, so the rest of the device's width stays empty.)
 
 ## Snap, On Play and presets
 
@@ -145,7 +146,7 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 
 - **Copy/paste** (Ctrl+C, Ctrl+V, Ctrl+X) in the message window. Live may take these keys before the device does. If it does, the monitor click still copies events into the message window.
 - **Enter** in the message window and the name box applies the text (`textedit` with `keymode` 1).
-- **Showing and hiding**: Edit shows and hides the editor, the monitor grows in Play mode, and **+**/**Delete** show and hide knobs. This is done with `[thispatcher]` scripting (`script show/hide/sendbox`).
+- **Showing and hiding**: Edit shows and hides the editor, the monitor and the status line, Play mode moves the buttons next to the knobs (`sendbox presentation_rect`), and **+**/**Delete** show and hide knobs. This is done with `[thispatcher]` scripting (`script show/hide/sendbox`).
 - Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
 - Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).
