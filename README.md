@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.2.0 (Max for Live)
+# SysEx Macro Mixer 2.3.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -32,6 +32,7 @@ Turn on **Edit**, then click a knob's name (or move the knob) to select it. The 
 | Part | What it does |
 |---|---|
 | K2, name | The selected knob and its name |
+| Learn | Learn the selected knob's message from the synth. See *Learn* |
 | HEX / DEC | Shows how the message is read: **HEX SysEx**, or **DEC CC**, **DEC Pitch bend** … It follows what you type, so there is no switch to set |
 | Message window | The message. Type or paste it, then press **Enter** |
 | Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
@@ -67,6 +68,30 @@ You can also type `Ck` yourself (anywhere, case doesn't matter): the Ck switch t
 Channels are 1–16. `x` can also stand in another field, e.g. `CC 1 x 127` sweeps the controller number.
 
 Mistakes are named in the status line, e.g. "'qq' is not a hex byte", "SysEx must end with F7", "notes are not supported". Hex channel messages (`B0 07 xx`) get a hint to type `CC 1 7 x`.
+
+### Learn
+
+1. In Edit mode, select a knob and press **Learn** (it lights).
+2. Move the knob on the synth slowly through its whole range.
+3. Press **Learn** again, or stop for 2 seconds.
+
+The knob gets the message, its range (what the synth sent, lowest to highest) and the synth's last position:
+
+| The synth sends | Learn writes |
+|---|---|
+| Roland SysEx | `F0 41 10 16 12 04 00 00 25 xx Ck F7`, Ck on (when every message has a correct checksum) |
+| SysEx with a 14-bit value | `… xl xh F7` or `… xh xl F7` (the byte that changes most is the low part). Values that jump from 7F 7F to 00 00 are read as negatives (Korg −99 … +99) |
+| SysEx with nibbles | `… nh nl F7` |
+| CC | `CC 1 74 x` |
+| Pitch bend | `PB 1 x`, range −8192 … +8191 |
+| Program, aftertouch, poly aftertouch | `PC 1 x`, `AT 1 x`, `PAT 1 60 x` |
+| NRPN / RPN (CC 99/98 or 101/100, then 6 and 38) | `NRPN 1 1234 x` |
+
+- Notes are ignored, so you can play while learning.
+- Nothing is sent to the synth while learning. Follow is off until Learn ends.
+- If several bytes change, the one that changes most becomes `xx` and the status line says to check the message.
+- "Nothing arrived": check MIDI From and arm the track (or set Monitor to In). "Only one value": move the synth's knob further.
+- Leaving Edit mode or selecting another knob cancels Learn.
 
 ### Copy from the monitor
 
@@ -112,6 +137,7 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 - Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).
 - A preset recall moves the knobs without each one sending on its own, then sends them paced. Check that the synth gets each message once.
 - On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`. Play from the start sends; play from the middle doesn't.
+- Learn: the Learn button lights while learning and goes off when it finishes (also after the 2-second pause).
 - SysEx reaches the synth from `[midiout]`.
 
 ---
