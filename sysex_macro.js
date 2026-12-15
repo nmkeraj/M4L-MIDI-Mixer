@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.3.0";
+var VERSION = "v2.4.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -58,8 +58,9 @@ var snapList = [], snapping = false, snapDone = "", autoSnap = false;
 var snapTask = new Task(snapStep, this);
 var learning = false, learnMsgs = [];
 var learnTask = new Task(learnIdle, this);
+var pickupMode = false, picked = [], lastIn = [];    // Jump / Pickup: picked[k] = the synth knob and ours agree
 
-for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; }
+for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; picked[i0] = false; lastIn[i0] = null; }
 
 // ------------------------------------------------------------------ helpers
 function defKnob(k, on) { return { on: !!on, name: "Knob " + (k + 1), tpl: "", ck: 0, min: 0, max: 127 }; }
@@ -248,6 +249,7 @@ function p(k, x) {                              // a knob moved (hand or automat
     if (!ready) return;
     if (editMode && !quiet && k !== sel) select(k);           // in Edit mode, touching a knob selects it
     var v = valueOf(k);
+    if (!quiet && v !== lastSent[k]) picked[k] = false;      // moved here: the synth's knob no longer matches
     outlet(1, ["v" + k, "set", knobs[k].tpl ? String(v) : "-"]);
     if (k === sel && editMode) showSends();
     if (!parsed[k] || v === lastSent[k]) return;
@@ -287,7 +289,7 @@ function select(k) {
 
 function add() {
     for (var k = 0; k < NK; k++) if (!knobs[k].on) {
-        knobs[k] = defKnob(k, true); parsed[k] = null; lastSent[k] = null;
+        knobs[k] = defKnob(k, true); parsed[k] = null; lastSent[k] = null; picked[k] = false; lastIn[k] = null;
         xs[k] = 0; quiet = true; outlet(3, [k, 0]); quiet = false;
         showKnob(k); layout();
         if (!editMode) setEdit(1);
@@ -303,7 +305,7 @@ function del() {
     var k = sel, n = 0, j;
     for (j = 0; j < NK; j++) if (knobs[j].on) n++;
     if (n <= 1) { status("The last knob can't be deleted"); return; }
-    knobs[k] = defKnob(k, false); parsed[k] = null; lastSent[k] = null;
+    knobs[k] = defKnob(k, false); parsed[k] = null; lastSent[k] = null; picked[k] = false; lastIn[k] = null;
     for (j = k - 1; j >= 0 && !knobs[j].on; j--);
     if (j < 0) for (j = 0; j < NK && !knobs[j].on; j++);
     layout(); select(j);
@@ -359,7 +361,7 @@ function setEntry(text, ckOn) {
     status(tag(sel) + ": " + pr.label + " set" + (pr.hasV ? "" : " - no x in it, it always sends the same bytes") + rangeWarn(sel));
 }
 
-function moveTo(k, x) { xs[k] = x; lastSent[k] = valueOf(k); quiet = true; outlet(3, [k, x]); quiet = false; }
+function moveTo(k, x) { picked[k] = false; xs[k] = x; lastSent[k] = valueOf(k); quiet = true; outlet(3, [k, x]); quiet = false; }
 
 function ck(v) {                                // Ck switch
     var c = knobs[sel], on = +v ? 1 : 0;
@@ -525,7 +527,7 @@ function recallSlot(k) {
     for (i = 0; i < NK; i++) {
         if (!knobs[i].on || !parsed[i] || vals[i] === null || vals[i] === undefined) continue;
         xs[i] = posOf(i, vals[i]);
-        lastSent[i] = valueOf(i);
+        lastSent[i] = valueOf(i); picked[i] = false;
         outlet(3, [i, xs[i]]);                  // Live records the move when automation is armed
         outlet(1, ["v" + i, "set", String(valueOf(i))]);
     }
@@ -682,6 +684,7 @@ function finishLearn() {
     if (parsed[sel].kind === "pb") { a = -8192; b = 8191; }            // a bend wheel: the whole range
     if (b > a) { c.min = a; c.max = b; }
     moveTo(sel, posOf(sel, vals[vals.length - 1]));                  // the knob goes where the synth's knob is
+    picked[sel] = true; lastIn[sel] = vals[vals.length - 1];
     outlet(1, ["v" + sel, "set", String(valueOf(sel))]);
     showKnob(sel); showEditor(); store();
     status("LEARNED " + tag(sel) + ": " + c.tpl + ", range " + c.min + " to " + c.max + warn);
@@ -690,18 +693,20 @@ function finishLearn() {
 // ------------------------------------------------------------------ MIDI In: pass-through, monitor, Follow
 function rx(b) {                                // [midiin]: everything but SysEx passes through
     b = b & 255;
-    if (b >= 0xF8) { outlet(2, b); return; }
+    if (b >= 0xF8) { outlet(2, b); return; }    // clock etc. at once
     if (b === 0xF0 || sxbuf) return;            // SysEx comes from [sysexin]
     if (b >= 0x80) {
-        if (b >= 0xF0) { rs = 0; outlet(2, b); return; }
+        if (b >= 0xF0) { rs = 0; rbuf = []; outlet(2, b); return; }
         rs = b; rbuf = [b]; rneed = ((b & 0xF0) === 0xC0 || (b & 0xF0) === 0xD0) ? 1 : 2;
-        outlet(2, b); return;
+        return;
     }
-    outlet(2, b);
-    if (!rs) return;
-    if (rbuf.length === 0) rbuf = [rs];
+    if (!rs) { outlet(2, b); return; }
+    if (rbuf.length === 0) rbuf = [rs];         // running status
     rbuf.push(b);
-    if (rbuf.length - 1 >= rneed) { gotMsg(rbuf); rbuf = []; }
+    if (rbuf.length - 1 >= rneed) {             // a whole message: pass it on unless Pickup holds it back
+        var m = rbuf; rbuf = [];
+        if (gotMsg(m) !== false) for (var i = 0; i < m.length; i++) outlet(2, m[i]);
+    }
 }
 
 function sx(b) {                                // [sysexin]
@@ -715,10 +720,10 @@ function sx(b) {                                // [sysexin]
 
 function gotMsg(m) {
     var hi = m[0] & 0xF0;
-    if (m[0] !== 0xF0 && (hi === 0x80 || hi === 0x90)) return;        // notes: not shown, not used
+    if (m[0] !== 0xF0 && (hi === 0x80 || hi === 0x90)) return true;   // notes: not shown, not used
     monAdd(m);
-    if (learning) { learnAdd(m); return; }
-    follow(m);
+    if (learning) { learnAdd(m); return true; }
+    return follow(m);
 }
 
 function monText(m) {                           // an incoming message in entry-window form
@@ -782,17 +787,41 @@ function isRolandDT1(m) {
     return (128 - (sum % 128)) % 128 === m[m.length - 2];
 }
 
-function follow(m) {                            // the synth sent a knob's message: move the knob
+function follow(m) {                            // the synth sent a knob's message: move the knob (Jump) or wait (Pickup)
+    var pass = true;
     for (var k = 0; k < NK; k++) {
         if (!knobs[k].on || !parsed[k]) continue;
         var v = decode(parsed[k], k, m);
         if (v === null) continue;
+        if (pickupMode && !picked[k] && !catches(k, v)) {
+            var cur = valueOf(k);
+            lastIn[k] = v;
+            outlet(1, ["v" + k, "set", (v < cur ? "^ " : "v ") + cur]);   // turn the synth's knob up / down to here
+            pass = false;
+            continue;
+        }
+        picked[k] = true; lastIn[k] = v;
         xs[k] = posOf(k, v);
         lastSent[k] = valueOf(k);
         outlet(1, ["v" + k, "set", String(lastSent[k])]);
         quiet = true; outlet(3, [k, xs[k]]); quiet = false;          // Live records it when automation is armed
         if (k === sel && editMode) showSends();
     }
+    return pass;
+}
+
+function catches(k, v) {                        // Pickup: does the synth's knob reach ours?
+    var cur = valueOf(k), last = lastIn[k], c = knobs[k];
+    if (v === cur) return true;
+    if (last !== null && last !== undefined && (v - cur) * (last - cur) <= 0) return true;   // it passed over our value
+    var tol = Math.max(1, Math.round(Math.abs(c.max - c.min) * 0.02));
+    return Math.abs(v - cur) <= tol;            // first message, already close
+}
+
+function pickup(v) {                            // the Jump / Pickup switch
+    pickupMode = !!(+v);
+    for (var k = 0; k < NK; k++) { picked[k] = false; lastIn[k] = null; if (ready && knobs[k].on) outlet(1, ["v" + k, "set", knobs[k].tpl ? String(valueOf(k)) : "-"]); }
+    if (ready) status(pickupMode ? "Pickup: a synth knob moves ours only after it reaches our value" : "Jump: a synth knob moves ours at once");
 }
 
 // ------------------------------------------------------------------ state (hidden [pattr] blob in the Live set)

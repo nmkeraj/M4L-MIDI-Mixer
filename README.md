@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.3.0 (Max for Live)
+# SysEx Macro Mixer 2.4.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -125,6 +125,20 @@ Negative values are sent as two's complement in SysEx (−1 = 7F with `xx`). A R
 
 When the synth sends a message a knob sends, the knob moves to it (with automation arm on, Live records it). NRPN/RPN knobs don't follow.
 
+### Jump / Pickup
+
+The switch at the bottom right of the panel says what a synth knob does when it disagrees with our knob. That happens after our knob was moved by hand, by automation or by a preset. It works like the knob modes on Novation synths, and it is saved with the set.
+
+| Mode | What happens |
+|---|---|
+| Jump (default) | Our knob jumps to the synth knob's value at once. |
+| Pickup | Our knob waits until the synth knob reaches its value (or passes over it), then follows. While it waits, the value shows `^ 80` (turn the synth knob up to 80) or `v 20` (turn it down to 20), and those messages are not passed on to MIDI out, so whatever comes after this device doesn't jump either. |
+
+- A synth knob that starts within about 2% of our value is picked up at once.
+- Learn leaves the knob picked up: it ends where the synth knob is.
+- The synth's own sound still changes when you turn its knob. Pickup only keeps our knob, Live's automation and MIDI out from jumping.
+- This is for messages that come in through the device's MIDI input. A controller mapped to the knobs with Live's own MIDI Map uses Live's setting instead (Preferences, Link/Tempo/MIDI, Takeover Mode: None, Pickup or Value Scaling).
+
 ## Not yet tested in Live
 
 The js engine was tested outside Max. The patch is generated and hasn't been opened in Live. Please check:
@@ -138,6 +152,7 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 - A preset recall moves the knobs without each one sending on its own, then sends them paced. Check that the synth gets each message once.
 - On Play: the device watches Live's transport with `live.observer` (`is_playing`) and reads `current_song_time` with `live.object`. Play from the start sends; play from the middle doesn't.
 - Learn: the Learn button lights while learning and goes off when it finishes (also after the 2-second pause).
+- Jump / Pickup: in Pickup, a turned knob waits with `^`/`v` and then follows. Notes and CCs that match no knob still pass through without delay you can hear (channel messages now pass on as whole messages).
 - SysEx reaches the synth from `[midiout]`.
 
 ---

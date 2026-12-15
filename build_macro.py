@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.3.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.4.0
 # A macro panel: up to 16 knobs, an Edit mode with a message window, and a MIDI In monitor.
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -123,7 +123,11 @@ esnd = comment("Sends: -", 1900, 700, [X, 86, 342, 14], varname="e_sends", fonts
 mon = ui("chooser", 2100, 700, [X, 102, 342, 50], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); line(pmon,0,js)
 
-st = comment("Macro Mixer", 2300, 700, [X, 154, 342, 14], fontsize=9.0, fontface=1)
+st = comment("Macro Mixer", 2300, 700, [X, 154, 282, 14], fontsize=9.0, fontface=1)
+# Jump / Pickup: what an incoming knob message does when it disagrees with the knob (as on Novation synths)
+pku = ui("live.text", 2300, 740, [X + 286, 153, 56, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
+         fontsize=8.5, **param("Knob Pickup"))
+ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
 
 # ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
 PX = X + 346
