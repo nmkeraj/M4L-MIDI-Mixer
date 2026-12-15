@@ -26,7 +26,7 @@
 //      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp]
+// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,11 +35,11 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.7.1";
+var VERSION = "v2.7.2";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
-var sel = 0, editMode = true, lastPick = -1, lastPickT = 0, DBL = 400, ready = false, lastStore = "", quiet = false;
+var sel = 0, editMode = true, lastPick = -1, lastPickT = 0, DBL = 500, ready = false, lastStore = "", quiet = false;
 var RATE = 20;
 
 var RANGES = [                                   // the Range menu
@@ -58,6 +58,7 @@ var snapList = [], snapping = false, snapDone = "", autoSnap = false;
 var snapTask = new Task(snapStep, this);
 var learning = false, learnMsgs = [];
 var learnTask = new Task(learnIdle, this);
+var inText = "", inDirty = false, inTask = new Task(showIn, this), rxsx = null;     // MIDI In readout on the device
 var pickupMode = false, picked = [], lastIn = [];    // Jump / Pickup: picked[k] = the synth knob and ours agree
 
 for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0; lastSent[i0] = null; parsed[i0] = null; picked[i0] = false; lastIn[i0] = null; }
@@ -721,7 +722,12 @@ function finishLearn() {
 function rx(b) {                                // [midiin]: everything but SysEx passes through
     b = b & 255;
     if (b >= 0xF8) { outlet(2, b); return; }    // clock etc. at once
-    if (b === 0xF0 || sxbuf) return;            // SysEx comes from [sysexin]
+    if (b === 0xF0) { rxsx = [0xF0]; return; }  // SysEx: from [midiin] here, and from [sysexin] (a repeat is merged)
+    if (rxsx) {
+        if (b === 0xF7) { var sm = rxsx; sm.push(0xF7); rxsx = null; gotMsg(sm); return; }
+        if (b >= 0x80) rxsx = null; else { rxsx.push(b); if (rxsx.length > 512) rxsx = null; return; }
+    }
+    if (sxbuf) return;
     if (b >= 0x80) {
         if (b >= 0xF0) { rs = 0; rbuf = []; outlet(2, b); return; }
         rs = b; rbuf = [b]; rneed = ((b & 0xF0) === 0xC0 || (b & 0xF0) === 0xD0) ? 1 : 2;
@@ -747,6 +753,7 @@ function sx(b) {                                // [sysexin]
 
 function gotMsg(m) {
     var hi = m[0] & 0xF0;
+    inShow(m);
     if (m[0] !== 0xF0 && (hi === 0x80 || hi === 0x90)) return true;   // notes: not shown, not used
     monAdd(m);
     if (learning) { learnAdd(m); return true; }
@@ -770,6 +777,14 @@ function monKey(m) {                            // repeated movements of the sam
     var hi = m[0] & 0xF0;
     return hexs((hi === 0xB0 || hi === 0xA0) ? m.slice(0, 2) : m.slice(0, 1));
 }
+
+function inShow(m) {                            // the device's MIDI In readout: the last message, short
+    var hi = m[0] & 0xF0;
+    inText = m[0] === 0xF0 ? "SysEx" : hi === 0xB0 ? "CC" + m[1] + " " + m[2] : hi === 0x90 || hi === 0x80 ? "Note" :
+             hi === 0xE0 ? "PB" : hi === 0xC0 ? "PC " + m[1] : "AT";
+    if (!inDirty) { inDirty = true; inTask.schedule(60); }
+}
+function showIn() { inDirty = false; outlet(0, ["midiin", "set", "In:", inText]); }
 
 function monAdd(m) {
     var key = monKey(m), item = { m: m.slice(0), key: key, t: monText(m) };
@@ -900,6 +915,8 @@ function showAll() {
 
 function init() {
     ready = true;
+    outlet(0, ["info", "set", VERSION]);         // shows that the script runs
+    outlet(0, ["midiin", "set", "In: -"]);
     outlet(0, ["range", "clear"]);
     for (var i = 0; i < RANGES.length; i++) outlet(0, ["range", "append"].concat(words(RANGES[i][0])));
     showMon();

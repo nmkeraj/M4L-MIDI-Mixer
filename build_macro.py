@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.7.1
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.7.2
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -164,6 +164,9 @@ button("+", [X, 2, 44, 15], 1800, 400, "add", var="b_add")
 pku = ui("live.text", 2300, 740, [X, 19, 44, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
          fontsize=8.5, varname="b_pickup", **param("Knob Pickup"))
 ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
+# readout: the js writes its version here when it runs ("no script" = sysex_macro.js not found), and the last MIDI In
+inf = comment("no script", 2400, 740, [X, 38, 46, 13], fontsize=8.0, varname="b_info", textcolor=[1.0, 0.68, 0.34, 1.0])
+inm = comment("In: -", 2400, 770, [X, 51, 46, 13], fontsize=8.0, varname="b_midiin")
 
 # ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
 PX = X + 48
@@ -189,10 +192,10 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
-r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp".split()
+r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin".split()
 r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
-local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst}
+local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst, "info": inf, "midiin": inm}
 for i, key in enumerate(r0keys):
     if key in local: line(r0, i, local[key])
     else: line(r0, i, obj("s ---mm_" + key, 1700 + i * 60, 860, nout=0))
