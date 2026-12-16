@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.9.0 (Max for Live)
+# SysEx Macro Mixer 2.9.1 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,7 +10,7 @@ Under **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v2.9.0`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v2.9.1`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:

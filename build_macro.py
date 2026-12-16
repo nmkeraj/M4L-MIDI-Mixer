@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.9.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.9.1
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -149,7 +149,8 @@ ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
 
 
 # the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
-mon = ui("chooser", 2100, 700, [X, 86, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
+mon = ui("chooser", 2100, 700, [X, 86, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0,
+         bgcolor=[0.12, 0.12, 0.12, 1.0], stripecolor=[0.16, 0.16, 0.16, 1.0], textcolor=[0.86, 0.86, 0.86, 1.0])
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
 st = comment("Macro Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
 
