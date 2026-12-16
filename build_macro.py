@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.8.0
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.9.0
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -50,7 +50,7 @@ thp = obj("thispatcher", 660, 980, nout=2)
 
 # ---------------------------------------------------------------- 16 knobs: name button, dial, value
 lab = dict(fontsize=9.0, textjustification=1)
-kn, kd, kv = [], [], []
+kn, kd, kv, ks, kb, kl, kh = [], [], [], [], [], [], []
 for k in range(NK):
     col, row = k % ROW, k // ROW
     x, y = 4 + col * KW, row * 85
@@ -69,18 +69,32 @@ for k in range(NK):
                  fontsize=9.0, varname="kv%d" % k, parameter_enable=0, bgcolor=clear, bgoncolor=clear,
                  activebgcolor=clear, activebgoncolor=clear, bordercolor=clear, focusbordercolor=clear))
     tb = obj("t b", px, 300); mv = msg("vclick %d" % k, px, 325); line(kv[k], 0, tb); line(tb, 0, mv); line(mv, 0, js)
+    # the other looks of the same knob (Type): a fader and a switch. They are not Live parameters: they move the
+    # (then hidden) dial, which stays the Live parameter "Knob k", so automation and mappings are kept.
+    nop = {"parameter_enable": 0}
+    sp = param("Knob %d Fader" % (k+1), 0, parameter_mmin=0.0, parameter_mmax=1.0, parameter_unitstyle=1); sp.update(nop)
+    ks.append(ui("live.slider", px, 360, [x + 8, y + 16, 16, 41], 2, ["", "float"], showname=0, shownumber=0,
+                 orientation=0, varname="ks%d" % k, hidden=1, **sp))
+    pf = obj("prepend fs %d" % k, px, 390); line(ks[k], 0, pf); line(pf, 0, js)
+    bp = param("Knob %d Switch" % (k+1)); bp.update(nop)
+    kb.append(ui("live.text", px, 420, [x + 4, y + 26, 44, 20], 2, ["", "float"], text="Off", texton="On", mode=1,
+                 fontsize=9.0, varname="kb%d" % k, hidden=1, **bp))
+    pw = obj("prepend sw %d" % k, px, 450); line(kb[k], 0, pw); line(pw, 0, js)
+    kl.append(comment("", px, 480, [x, y + 46, 24, 11], fontsize=7.5, varname="kl%d" % k))
+    kh.append(comment("", px, 500, [x + 28, y + 46, 24, 11], fontsize=7.5, varname="kh%d" % k, textjustification=2))
 
 r3 = obj("route " + " ".join(str(k) for k in range(NK)), 20, 860, nout=NK + 1)
 line(js, 3, r3)
 for k in range(NK): line(r3, k, kd[k])
 NP = 8                                        # preset slots
-keys = ["n%d" % k for k in range(NK)] + ["v%d" % k for k in range(NK)] + ["d%d" % k for k in range(NK)] + ["s%d" % k for k in range(NP)]
+keys = ["n%d" % k for k in range(NK)] + ["v%d" % k for k in range(NK)] + ["d%d" % k for k in range(NK)] + ["s%d" % k for k in range(NP)] \
+       + ["f%d" % k for k in range(NK)] + ["b%d" % k for k in range(NK)] + ["l%d" % k for k in range(NK)] + ["h%d" % k for k in range(NK)]
 r1 = obj("route " + " ".join(keys), 20, 820, nout=len(keys) + 1)
 line(js, 1, r1)
 for i, key in enumerate(keys):
     k = int(key[1:])
     if key[0] == "s": continue                 # preset slots: connected below
-    line(r1, i, {"n": kn, "v": kv, "d": kd}[key[0]][k])
+    line(r1, i, {"n": kn, "v": kv, "d": kd, "f": ks, "b": kb, "l": kl, "h": kh}[key[0]][k])
 
 # ---------------------------------------------------------------- the editor: a floating window ([p Editor]), opened by
 # a double click on a knob's name (js: "edwin front"). Inside it, objects talk to the js through device-local
@@ -126,6 +140,9 @@ comment("Group", 2300, 640, [X, 66, 36, 16], fontsize=9.0)
 egrp = ui("umenu", 2300, 660, [X + 36, 64, 50, 18], 3, ["int", "", ""], items=["-", ",", "A", ",", "B", ",", "C", ",", "D"],
           varname="e_grp", fontsize=9.0)
 pgr = obj("prepend group", 2300, 690); line(egrp,0,pgr); tojs(pgr)
+egrv = ui("live.text", 2380, 640, [X + 90, 64, 54, 18], 2, ["", "float"], text="Reverse", texton="Reverse", mode=1,
+          fontsize=9.0, parameter_enable=0)
+pgv = obj("prepend grev", 2380, 690); line(egrv,0,pgv); tojs(pgv)
 comment("Place", 2450, 640, [X + 172, 66, 34, 16], fontsize=9.0)
 eplc = ui("umenu", 2450, 660, [X + 206, 64, 70, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", fontsize=9.0)
 ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
@@ -138,7 +155,7 @@ st = comment("Macro Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface
 
 ED_W, ED_H = X + 342 + 4, 220
 for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
-        ("ind", eind), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp)]):
+        ("ind", eind), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp), ("grev", egrv)]):
     fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
           "classnamespace": "box", "rect": [200.0, 200.0, float(ED_W), float(ED_H)], "openinpresentation": 1,
@@ -165,10 +182,23 @@ pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); tojs(pfr)
 comment("To", 2600, 560, [96, 48, 18, 16], fontsize=9.0)
 eto = ui("number", 2600, 590, [116, 46, 60, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, fontsize=9.0)
 pto = obj("prepend to", 2600, 620); line(eto,0,pto); tojs(pto)
-for i2, (key, tgt) in enumerate([("tag", rtag), ("nametext", rnam), ("range", erng), ("from", efr), ("to", eto)]):
+comment("Type", 2300, 700, [4, 70, 30, 16], fontsize=9.0)
+etyp = ui("umenu", 2300, 730, [34, 68, 70, 18], 3, ["int", "", ""], items=["Knob", ",", "Fader", ",", "Switch"], fontsize=9.0)
+pty = obj("prepend type", 2300, 760); line(etyp,0,pty); tojs(pty)
+ecen = ui("live.text", 2450, 700, [108, 68, 68, 18], 2, ["", "float"], text="Centered", texton="Centered", mode=1,
+          fontsize=9.0, parameter_enable=0)
+pce = obj("prepend cent", 2450, 760); line(ecen,0,pce); tojs(pce)
+comment("Low", 2600, 700, [4, 92, 26, 16], fontsize=9.0)
+elo = ui("textedit", 2600, 730, [30, 90, 56, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1, fontsize=9.0)
+rlo = obj("route text", 2600, 760, nout=2); plo = obj("prepend lolab", 2600, 790); line(elo,0,rlo); line(rlo,0,plo); tojs(plo)
+comment("High", 2750, 700, [90, 92, 28, 16], fontsize=9.0)
+ehi = ui("textedit", 2750, 730, [118, 90, 58, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1, fontsize=9.0)
+rhi = obj("route text", 2750, 760, nout=2); phi = obj("prepend hilab", 2750, 790); line(ehi,0,rhi); line(rhi,0,phi); tojs(phi)
+for i2, (key, tgt) in enumerate([("tag", rtag), ("nametext", rnam), ("range", erng), ("from", efr), ("to", eto),
+                                  ("type", etyp), ("cent", ecen), ("lolab", elo), ("hilab", ehi)]):
     fromjs(key, tgt, 1500 + i2 * 150, 20)
 rangewin = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
-          "classnamespace": "box", "rect": [240.0, 240.0, 180.0, 70.0], "openinpresentation": 1,
+          "classnamespace": "box", "rect": [240.0, 240.0, 180.0, 112.0], "openinpresentation": 1,
           "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
           "boxes": boxes, "lines": lines}
 boxes, lines = main_boxes, main_lines
@@ -210,7 +240,7 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
-r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin".split()
+r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin type lolab hilab cent grev".split()
 r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
 local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst, "info": inf, "midiin": inm}

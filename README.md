@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.8.0 (Max for Live)
+# SysEx Macro Mixer 2.9.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,7 +10,7 @@ Under **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v2.8.0`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v2.9.0`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:
@@ -72,6 +72,7 @@ Knobs in the same group (A, B, C or D) move together: move one and the others go
 | 100 % → 127 | +99 | +8191 | 0 |
 
 - The value under a grouped knob starts with its group letter (`A  64`).
+- **Reverse** (next to Group in the editor): this knob moves the opposite way to the rest of its group (the others at 20 %, it goes to 80 %), like Cubase's Master Reverse.
 - Any knob of the group can lead, by hand or by automation. Automate only one knob of a group, or they fight. With automation arm on, Live may also record the knobs that follow.
 - Messages from the synth (Follow), preset recalls and Snap move only their own knob.
 
@@ -140,7 +141,16 @@ You can also copy and paste text with the system keys (Ctrl+C / Ctrl+V) in the m
 
 ### The Range window
 
-Double-click the **value under a knob** to open a small window for that knob: **Range** (the menu of suggestions below) and **From** / **To** (any values, also reversed). It floats, so you can leave it open and double-click other values to switch knobs.
+Double-click the **value under a knob** to open a small window for that knob. It floats, so you can leave it open and double-click other values to switch knobs.
+
+| Part | What it does |
+|---|---|
+| Range, From, To | The values the knob runs through: a suggestion from the menu (below), or any From and To, also reversed |
+| Type | **Knob**, **Fader** (vertical) or **Switch** (two states: off sends From, on sends To). The Live parameter stays **Knob k** whatever the type, so automation and MIDI mappings are kept |
+| Centered | Shows the value around 0 (0..127 is shown as −64..+63) but sends the same values as before. Unlike the −64..+63 range, which changes what is sent |
+| Low, High | Short texts at the ends: beside a fader (High at the top, Low at the bottom), under a knob (Low left, High right), or on a switch (Low when off, High when on, e.g. SAWT / NOIS). Press Enter after typing. Empty: a switch shows Off / On |
+
+These are the Cubase MIDI Mixer's object type, the text fields beside Min/Max, and Show Centered.
 
 ### Range (suggestions)
 
