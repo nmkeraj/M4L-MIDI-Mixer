@@ -1,7 +1,7 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.9.1
-# A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
-# All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
-# (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
+# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.0.0
+# A MIDI mixer: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
+# All logic lives in midi_mixer.js. The knobs and the editor are shown, hidden and placed by the js
+# (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_midi_mixer.py
 import json, struct, os
 
 boxes, lines = [], []
@@ -36,15 +36,15 @@ def button(label, pres, x, y, message, var=None, **kw):      # a push button tha
     return b
 
 NK, ROW, KW = 16, 8, 52
-js = obj("js sysex_macro.js", 20, 900, nout=4)
+js = obj("js midi_mixer.js", 20, 900, nout=4)
 
 # ---------------------------------------------------------------- MIDI, startup, state
 mi = obj("midiin", 20, 20, outlettype=["int"]); pr = obj("prepend rx", 20, 50); line(mi,0,pr); line(pr,0,js)
 si = obj("sysexin", 180, 20, outlettype=["int"]); ps = obj("prepend sx", 180, 50); line(si,0,ps); line(ps,0,js)
 mo = obj("midiout", 20, 980, nout=0); line(js,2,mo)
 td = obj("live.thisdevice", 340, 20, nout=3); ini = msg("init", 340, 50); line(td,0,ini); line(ini,0,js)
-pt = obj("pattr macrostate", 500, 20, nout=3,
-         **param("Macro State", 3, parameter_invisible=1, parameter_initial_enable=0))
+pt = obj("pattr mixerstate", 500, 20, nout=3,
+         **param("Mixer State", 3, parameter_invisible=1, parameter_initial_enable=0))
 prs = obj("prepend restore", 500, 50); line(pt,0,prs); line(prs,0,js)
 thp = obj("thispatcher", 660, 980, nout=2)
 
@@ -152,7 +152,7 @@ ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
 mon = ui("chooser", 2100, 700, [X, 86, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0,
          bgcolor=[0.12, 0.12, 0.12, 1.0], stripecolor=[0.16, 0.16, 0.16, 1.0], textcolor=[0.86, 0.86, 0.86, 1.0])
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
-st = comment("Macro Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
+st = comment("MIDI Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
 
 ED_W, ED_H = X + 342 + 4, 220
 for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
@@ -213,7 +213,7 @@ button("+", [X, 2, 44, 15], 1800, 400, "add", var="b_add")
 pku = ui("live.text", 2300, 740, [X, 19, 44, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
          fontsize=8.5, varname="b_pickup", **param("Knob Pickup"))
 ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
-# readout: the js writes its version here when it runs ("no script" = sysex_macro.js not found), and the last MIDI In
+# readout: the js writes its version here when it runs ("no script" = midi_mixer.js not found), and the last MIDI In
 inf = comment("no script", 2400, 740, [X, 38, 46, 13], fontsize=8.0, varname="b_info", textcolor=[1.0, 0.68, 0.34, 1.0])
 inm = comment("In: -", 2400, 770, [X, 51, 46, 13], fontsize=8.0, varname="b_midiin")
 
@@ -255,11 +255,11 @@ patcher = {"patcher": {"fileversion": 1,
   "classnamespace": "box", "rect": [60.0, 100.0, 1600.0, 1000.0], "openinpresentation": 1,
   "gridonopen": 1, "gridsize": [15.0, 15.0], "devicewidth": float(DEVW),
   "boxes": boxes, "lines": lines,
-  "dependency_cache": [{"name": "sysex_macro.js", "bootpath": "", "patcherrelativepath": ".", "type": "TEXT", "implicit": 1}],
+  "dependency_cache": [{"name": "midi_mixer.js", "bootpath": "", "patcherrelativepath": ".", "type": "TEXT", "implicit": 1}],
   "autosave": 0}}
 body = (json.dumps(patcher, indent=1) + "\n").encode("latin1")
 # container: 'ampf' + 'mmmm' (MIDI effect) + 'meta' + 'ptch' <little-endian size> <JSON>
 hdr = b"ampf" + struct.pack("<I", 4) + b"mmmm" + b"meta" + struct.pack("<I", 4) + b"\x00" * 4 + b"ptch"
-outp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "SysEx_Macro_Mixer.amxd")
+outp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "MIDI_Mixer.amxd")
 open(outp, "wb").write(hdr + struct.pack("<I", len(body)) + body)
 print(len(boxes), "boxes", len(lines), "lines, device width", DEVW, "->", outp)

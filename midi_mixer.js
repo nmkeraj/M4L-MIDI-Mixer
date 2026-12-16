@@ -1,5 +1,5 @@
-// sysex_macro.js  -  v2.3.0 for SysEx_Macro_Mixer.amxd
-// A macro panel for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
+// midi_mixer.js  -  the engine of MIDI_Mixer.amxd (MIDI Mixer)
+// A MIDI mixer for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
 // Double-click a knob's name to open its editor (a floating window). The entry window takes the message:
@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.9.1";
+var VERSION = "v3.0.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -85,7 +85,7 @@ function now() { return new Date().getTime(); }
 function trim(s) { return String(s).replace(/^\s+|\s+$/g, ""); }
 function words(s) { return trim(s) === "" ? [] : trim(s).split(/\s+/); }
 function tag(k) { return "K" + (k + 1); }
-function status(s) { outlet(0, ["status", "set"].concat(words(s))); post("Macro: " + s + "\n"); }
+function status(s) { outlet(0, ["status", "set"].concat(words(s))); post("MIDI Mixer: " + s + "\n"); }
 function ui(key, s) { outlet(0, [key, "set"].concat(words(s))); }
 function tp() { outlet(0, ["tp", "script"].concat(arrayfromargs(arguments))); }
 function valueOf(k) { var c = knobs[k]; return Math.round(c.min + (c.max - c.min) * xs[k]); }
@@ -958,7 +958,7 @@ function restore() {
     var s = arrayfromargs(arguments).join(" ");
     if (s === "" || s === "0" || s === lastStore) return;
     var o;
-    try { o = JSON.parse(decodeURIComponent(s.replace(/\+/g, "%20"))); } catch (e) { post("Macro: stored state unreadable\n"); return; }
+    try { o = JSON.parse(decodeURIComponent(s.replace(/\+/g, "%20"))); } catch (e) { post("MIDI Mixer: stored state unreadable\n"); return; }
     if (!o || !o.k) return;
     lastStore = s;
     for (var k = 0; k < NK; k++) {
@@ -990,7 +990,7 @@ function showAll() {
     for (k = 0; k < NK; k++) if (knobs[k].tpl) any = true;
     if (sel < 0 || !knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
     layout(); showNames(); showEditor();
-    status(any ? "Macro Mixer " + VERSION + " - " + countOn() + " knobs. Double-click a knob's name to edit it"
+    status(any ? "MIDI Mixer " + VERSION + " - " + countOn() + " knobs. Double-click a knob's name to edit it"
                : "Double-click a knob's name to open the editor and type its message");
 }
 
