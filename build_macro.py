@@ -1,4 +1,4 @@
-# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.7.2
+# build_macro.py - generates SysEx_Macro_Mixer.amxd (Max for Live MIDI effect), v2.8.0
 # A macro panel: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
 # All logic lives in sysex_macro.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_macro.py
@@ -64,7 +64,11 @@ for k in range(NK):
                  **param("Knob %d" % (k+1), 0, parameter_mmin=0.0, parameter_mmax=1.0,
                          parameter_initial_enable=1, parameter_initial=[0.0], parameter_unitstyle=1)))
     pd = obj("prepend p %d" % k, px, 240); line(kd[k], 0, pd); line(pd, 0, js)
-    kv.append(comment("-", px, 270, [x, y + 58, 50, 13], varname="kv%d" % k, **lab))
+    clear = [0.0, 0.0, 0.0, 0.0]                # a value label that can be clicked: transparent live.text toggle
+    kv.append(ui("live.text", px, 270, [x, y + 58, 50, 13], 2, ["", "float"], text="-", texton="-", mode=1,
+                 fontsize=9.0, varname="kv%d" % k, parameter_enable=0, bgcolor=clear, bgoncolor=clear,
+                 activebgcolor=clear, activebgoncolor=clear, bordercolor=clear, focusbordercolor=clear))
+    tb = obj("t b", px, 300); mv = msg("vclick %d" % k, px, 325); line(kv[k], 0, tb); line(tb, 0, mv); line(mv, 0, js)
 
 r3 = obj("route " + " ".join(str(k) for k in range(NK)), 20, 860, nout=NK + 1)
 line(js, 3, r3)
@@ -117,37 +121,24 @@ esn = ui("live.text", 2100, 650, [X + 296, 43, 46, 17], 2, ["", "float"], text="
          fontsize=9.0, varname="e_snap", **param("Editor Snap Button", parameter_invisible=2))
 rbs = obj("route bang", 2100, 680, nout=2); msn = msg("snap", 2100, 705); line(esn,0,rbs); line(rbs,0,msn); tojs(msn)
 
-comment("Range", 2300, 560, [X, 66, 36, 16], varname="e_rlab", fontsize=9.0)
-erng = ui("umenu", 2300, 590, [X + 36, 64, 132, 18], 3, ["int", "", ""], items=["0", "..", "127"], varname="e_range",
-          fontsize=9.0)
-prg = obj("prepend range", 2300, 620); line(erng,0,prg); tojs(prg)
-comment("From", 2450, 560, [X + 172, 66, 28, 16], varname="e_flab", fontsize=9.0)
-efr = ui("number", 2450, 590, [X + 200, 64, 52, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_from",
-         fontsize=9.0)
-pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); tojs(pfr)
-comment("To", 2600, 560, [X + 256, 66, 18, 16], varname="e_tlab", fontsize=9.0)
-eto = ui("number", 2600, 590, [X + 274, 64, 68, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_to",
-         fontsize=9.0)
-pto = obj("prepend to", 2600, 620); line(eto,0,pto); tojs(pto)
-
 # Group (knobs that move together, each in its own range) and the knob's place on the device (2 rows of 8)
-comment("Group", 2300, 640, [X, 88, 36, 16], fontsize=9.0)
-egrp = ui("umenu", 2300, 660, [X + 36, 86, 50, 18], 3, ["int", "", ""], items=["-", ",", "A", ",", "B", ",", "C", ",", "D"],
+comment("Group", 2300, 640, [X, 66, 36, 16], fontsize=9.0)
+egrp = ui("umenu", 2300, 660, [X + 36, 64, 50, 18], 3, ["int", "", ""], items=["-", ",", "A", ",", "B", ",", "C", ",", "D"],
           varname="e_grp", fontsize=9.0)
 pgr = obj("prepend group", 2300, 690); line(egrp,0,pgr); tojs(pgr)
-comment("Place", 2450, 640, [X + 172, 88, 34, 16], fontsize=9.0)
-eplc = ui("umenu", 2450, 660, [X + 206, 86, 70, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", fontsize=9.0)
+comment("Place", 2450, 640, [X + 172, 66, 34, 16], fontsize=9.0)
+eplc = ui("umenu", 2450, 660, [X + 206, 64, 70, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", fontsize=9.0)
 ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
 
 
 # the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
-mon = ui("chooser", 2100, 700, [X, 108, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
+mon = ui("chooser", 2100, 700, [X, 86, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0)
 pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
-st = comment("Macro Mixer", 2300, 700, [X, 224, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
+st = comment("Macro Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
 
-ED_W, ED_H = X + 342 + 4, 242
+ED_W, ED_H = X + 342 + 4, 220
 for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
-        ("ind", eind), ("range", erng), ("from", efr), ("to", eto), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp)]):
+        ("ind", eind), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp)]):
     fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
           "classnamespace": "box", "rect": [200.0, 200.0, float(ED_W), float(ED_H)], "openinpresentation": 1,
@@ -155,6 +146,33 @@ editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0
           "boxes": boxes, "lines": lines}
 boxes, lines = main_boxes, main_lines
 obj("p Editor", 1500, 980, nout=0, nin=0, patcher=editor)
+
+# ---------------------------------------------------------------- the Range window ([p Range]): a double click on the
+# value under a knob opens it (js: "rgwin front")
+boxes, lines = [], []
+rwin = obj("thispatcher", 1500, 950, nout=2)
+fromjs("rgwin", rwin)
+lb2 = obj("loadbang", 1700, 900); wf2 = msg("window flags float, window flags nogrow, window exec", 1700, 930)
+line(lb2, 0, wf2); line(wf2, 0, rwin)
+rtag = comment("K1", 1900, 400, [4, 4, 26, 16], fontface=1)
+rnam = comment("Knob 1", 1950, 400, [30, 4, 146, 16], fontsize=10.0)
+comment("Range", 2300, 560, [4, 26, 36, 16], fontsize=9.0)
+erng = ui("umenu", 2300, 590, [40, 24, 136, 18], 3, ["int", "", ""], items=["0", "..", "127"], fontsize=9.0)
+prg = obj("prepend range", 2300, 620); line(erng,0,prg); tojs(prg)
+comment("From", 2450, 560, [4, 48, 30, 16], fontsize=9.0)
+efr = ui("number", 2450, 590, [34, 46, 56, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, fontsize=9.0)
+pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); tojs(pfr)
+comment("To", 2600, 560, [96, 48, 18, 16], fontsize=9.0)
+eto = ui("number", 2600, 590, [116, 46, 60, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, fontsize=9.0)
+pto = obj("prepend to", 2600, 620); line(eto,0,pto); tojs(pto)
+for i2, (key, tgt) in enumerate([("tag", rtag), ("nametext", rnam), ("range", erng), ("from", efr), ("to", eto)]):
+    fromjs(key, tgt, 1500 + i2 * 150, 20)
+rangewin = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
+          "classnamespace": "box", "rect": [240.0, 240.0, 180.0, 70.0], "openinpresentation": 1,
+          "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
+          "boxes": boxes, "lines": lines}
+boxes, lines = main_boxes, main_lines
+obj("p Range", 1700, 980, nout=0, nin=0, patcher=rangewin)
 rj = obj("r ---mm_js", 1300, 980); line(rj, 0, js)
 
 # ---------------------------------------------------------------- the device panel: + and Jump/Pickup, then Snap,
@@ -192,7 +210,7 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
-r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin".split()
+r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin".split()
 r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
 local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst, "info": inf, "midiin": inm}

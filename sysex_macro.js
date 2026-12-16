@@ -26,7 +26,7 @@
 //      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin]
+// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v2.7.2";
+var VERSION = "v2.8.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -66,7 +66,10 @@ for (var i0 = 0; i0 < NK; i0++) { knobs[i0] = defKnob(i0, i0 < ROW); xs[i0] = 0;
 // ------------------------------------------------------------------ helpers
 function defKnob(k, on) { return { on: !!on, name: "Knob " + (k + 1), tpl: "", ck: 0, min: 0, max: 127, cell: -1, grp: 0 }; }
 var GROUPS = ["-", "A", "B", "C", "D"], ROWS = 2;
-function vlab(k, t) { outlet(1, ["v" + k, "set", (knobs[k].grp ? GROUPS[knobs[k].grp] + "  " : "") + t]); }   // value label, with the group letter
+function vlab(k, t) {                           // the value label under a knob (a live.text), with the group letter
+    t = (knobs[k].grp ? GROUPS[knobs[k].grp] + "  " : "") + t;
+    outlet(1, ["v" + k, "text", t]); outlet(1, ["v" + k, "texton", t]);
+}   // value label, with the group letter
 function hx(b) { return (b < 16 ? "0" : "") + b.toString(16).toUpperCase(); }
 function hexs(m) { var r = [], i; for (i = 0; i < m.length; i++) r.push(hx(m[i])); return r.join(" "); }
 function clip(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -292,6 +295,17 @@ function pick(k) {                              // a knob's name was clicked: a 
     if (!dbl) return;
     select(k);
     openEditor();
+}
+
+var lastV = -1, lastVT = 0;
+function vclick(k) {                            // the value under a knob was clicked: a double click opens the Range window
+    k = k | 0;
+    outlet(1, ["v" + k, "set", 0]);             // the label doesn't stay lit
+    var t = now(), dbl = k === lastV && t - lastVT < DBL;
+    lastV = dbl ? -1 : k; lastVT = t;
+    if (!dbl || !knobs[k].on) return;
+    select(k);
+    outlet(0, ["rgwin", "front"]);
 }
 
 function openEditor() { outlet(0, ["edwin", "front"]); }      // the floating editor window (like EQ Eight's)

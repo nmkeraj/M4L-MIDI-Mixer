@@ -1,4 +1,4 @@
-# SysEx Macro Mixer 2.7.2 (Max for Live)
+# SysEx Macro Mixer 2.8.0 (Max for Live)
 
 A macro panel for hardware synths, like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,7 +10,7 @@ Under **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v2.7.2`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v2.8.0`: the script is running | `no script`: Live can't find `sysex_macro.js`. Put it in the **same folder** as `SysEx_Macro_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:
@@ -20,7 +20,7 @@ For MIDI to reach a MIDI effect in Live:
 3. The track is **armed**, or **Monitor** is set to **In**. With Monitor on Auto and the track not armed, Live sends the device nothing.
 4. In Live's **Settings → Link, Tempo & MIDI**, the port's **Input** has **Track** turned on.
 
-To open the editor, double-click a knob's **name** (the button above the dial), not the dial.
+Double-click a knob's **name** (the button above the dial) for the message editor, and the **value** under the dial for its Range. The dial itself can't take double-clicks, and its right-click is Live's own menu (automation, MIDI map).
 
 ## Knobs
 
@@ -56,7 +56,6 @@ Double-click a knob's name to open the editor for that knob. With the window ope
 | Message window | The message. Type or paste it, then press **Enter** |
 | Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
 | Snap | The same as the device's Snap: sends every knob's message, paced, so the synth matches the knobs. Handy while editing |
-| Range, From, To | The values the knob runs through. Pick a range from the menu, or type From and To (Custom) |
 | Group | **-** (none) or **A–D**. See *Groups* |
 | Place | Where the knob sits on the device: **R1 C1** … **R2 C8** (row, column). Gaps are fine. A knob already in that place swaps with it |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
@@ -138,6 +137,10 @@ Click a monitor line in the editor window to copy it into the selected knob's me
 - Other SysEx: copied as it is. Replace the value byte with `xx`.
 
 You can also copy and paste text with the system keys (Ctrl+C / Ctrl+V) in the message window. See *Not yet tested in Live*.
+
+### The Range window
+
+Double-click the **value under a knob** to open a small window for that knob: **Range** (the menu of suggestions below) and **From** / **To** (any values, also reversed). It floats, so you can leave it open and double-click other values to switch knobs.
 
 ### Range (suggestions)
 
