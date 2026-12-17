@@ -1,4 +1,4 @@
-# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.1.1
+# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.2.0
 # A MIDI mixer: up to 16 knobs; Edit shows the editor beside them (message, range, type, labels, group, monitor).
 # All logic lives in midi_mixer.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_midi_mixer.py
@@ -173,11 +173,7 @@ for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ena
         ("range", erng), ("from", efr), ("to", eto), ("type", etyp), ("cent", ecen), ("lolab", elo), ("hilab", ehi)]):
     fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 rj = obj("r ---mm_js", 1300, 980); line(rj, 0, js)
-EDNAMES = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
-           "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status"]
-byvar = {b["box"].get("varname"): b["box"] for b in boxes}
-edm = msg("edrects " + " ".join("%s %g %g %g %g" % ((v,) + tuple(byvar[v]["presentation_rect"])) for v in EDNAMES), 500, 80)
-line(tbb, 1, edm); line(edm, 0, js)
+
 
 # ---------------------------------------------------------------- the buttons, right of the editor: Edit, +, Jump/Pickup
 X = X + EW + 4
@@ -214,6 +210,15 @@ for k in range(NP):
             mode=1, fontsize=9.0, varname="b_slot%d" % k, **param("Preset %d" % (k+1)))
     psl = obj("prepend slot %d" % k, 3000 + k * 90, 430); line(sb,0,psl); line(psl,0,js)
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
+
+# the places of the editor parts and of the buttons (expanded), for the js: it parks the editor and moves the buttons
+# beside the knobs when Edit is off
+EDNAMES = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
+           "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status",
+           "b_edit", "b_add", "b_pickup", "b_info", "b_midiin", "b_snap", "b_onplay", "b_store"] + ["b_slot%d" % k for k in range(NP)]
+byvar = {b["box"].get("varname"): b["box"] for b in boxes}
+edm = msg("edrects " + " ".join("%s %g %g %g %g" % ((v,) + tuple(byvar[v]["presentation_rect"])) for v in EDNAMES), 500, 80)
+line(tbb, 1, edm); line(edm, 0, js)
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
 r0keys = "status tag nametext entry ck ind range from to mon store editbtn tp storebtn gettime learnbtn place grp info midiin type lolab hilab cent grev".split()

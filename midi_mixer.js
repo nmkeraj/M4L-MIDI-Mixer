@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v3.1.1";
+var VERSION = "v3.2.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -361,6 +361,8 @@ function del() {
 function edit(v) { setEdit(+v); }              // the Edit button
 var edRect = {};                                // the editor parts' places, sent by the patch at load ("edrects")
 function edrects() { var a = arrayfromargs(arguments); for (var i = 0; i + 4 < a.length; i += 5) edRect[a[i]] = a.slice(i + 1, i + 5); }
+var BUTTONS = ["b_edit", "b_add", "b_pickup", "b_info", "b_midiin", "b_snap", "b_onplay", "b_store",
+               "b_slot0", "b_slot1", "b_slot2", "b_slot3", "b_slot4", "b_slot5", "b_slot6", "b_slot7"];
 var EDITOR = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
               "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status"];
 function setEdit(v) {                           // show or hide the editor beside the knobs
@@ -371,6 +373,11 @@ function setEdit(v) {                           // show or hide the editor besid
     for (var i = 0; i < EDITOR.length; i++) {
         var r = edRect[EDITOR[i]];
         if (editMode && r) put(EDITOR[i], r[0], r[1], r[2], r[3]); else park(EDITOR[i]);
+    }
+    var shift = edRect.b_edit && edRect.e_tag ? edRect.b_edit[0] - edRect.e_tag[0] : 0;   // the editor's width
+    for (i = 0; i < BUTTONS.length; i++) {      // collapsed: the buttons move beside the knobs
+        r = edRect[BUTTONS[i]];
+        if (r) put(BUTTONS[i], r[0] - (editMode ? 0 : shift), r[1], r[2], r[3]);
     }
     showNames(); showEditor();
     if (editMode) status("EDIT " + tag(sel) + " " + knobs[sel].name + ": click a knob's name or value to edit another");

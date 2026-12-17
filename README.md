@@ -1,4 +1,4 @@
-# MIDI Mixer 3.1.1 (Max for Live)
+# MIDI Mixer 3.2.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the Atari Cubase MIDI Mixer, laid out like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,7 +10,7 @@ Under **Edit**, **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v3.1.1`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v3.2.0`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:
@@ -27,7 +27,7 @@ To edit a knob, press **Edit** (or double-click the knob's name or value). The d
 - 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in Edit) removes the knob being edited. The device has 2 rows of 8 places; put each knob where you want it with **Place** in Edit.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
-- The device: the knobs, then the editor (shown while **Edit** is on), then **Edit**, **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots.
+- The device: the knobs, then the editor (while **Edit** is on), then **Edit**, **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots. **Edit** off collapses the editor: the buttons move up beside the knobs. (Live doesn't let a device change its width while it runs, so the space on the right stays empty.)
 
 ## Snap, On Play and presets
 
