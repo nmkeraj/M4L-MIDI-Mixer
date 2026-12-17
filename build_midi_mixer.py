@@ -1,4 +1,4 @@
-# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.1.0
+# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.1.1
 # A MIDI mixer: up to 16 knobs; Edit shows the editor beside them (message, range, type, labels, group, monitor).
 # All logic lives in midi_mixer.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_midi_mixer.py
@@ -42,7 +42,8 @@ js = obj("js midi_mixer.js", 20, 900, nout=4)
 mi = obj("midiin", 20, 20, outlettype=["int"]); pr = obj("prepend rx", 20, 50); line(mi,0,pr); line(pr,0,js)
 si = obj("sysexin", 180, 20, outlettype=["int"]); ps = obj("prepend sx", 180, 50); line(si,0,ps); line(ps,0,js)
 mo = obj("midiout", 20, 980, nout=0); line(js,2,mo)
-td = obj("live.thisdevice", 340, 20, nout=3); ini = msg("init", 340, 50); line(td,0,ini); line(ini,0,js)
+td = obj("live.thisdevice", 340, 20, nout=3); ini = msg("init", 340, 80)
+tbb = obj("t b b", 340, 50, nout=2); line(td,0,tbb); line(tbb,0,ini); line(ini,0,js)   # edrects (right) first, then init
 pt = obj("pattr mixerstate", 500, 20, nout=3,
          **param("Mixer State", 3, parameter_invisible=1, parameter_initial_enable=0))
 prs = obj("prepend restore", 500, 50); line(pt,0,prs); line(prs,0,js)
@@ -73,12 +74,12 @@ for k in range(NK):
     # (then hidden) dial, which stays the Live parameter "Knob k", so automation and mappings are kept.
     nop = {"parameter_enable": 0}
     sp = param("Knob %d Fader" % (k+1), 0, parameter_mmin=0.0, parameter_mmax=1.0, parameter_unitstyle=1); sp.update(nop)
-    ks.append(ui("live.slider", px, 360, [x + 8, y + 16, 16, 41], 2, ["", "float"], showname=0, shownumber=0,
-                 orientation=0, varname="ks%d" % k, hidden=1, **sp))
+    ks.append(ui("live.slider", px, 360, [3000, 0, 16, 41], 2, ["", "float"], showname=0, shownumber=0,
+                 orientation=0, varname="ks%d" % k, **sp))
     pf = obj("prepend fs %d" % k, px, 390); line(ks[k], 0, pf); line(pf, 0, js)
     bp = param("Knob %d Switch" % (k+1)); bp.update(nop)
-    kb.append(ui("live.text", px, 420, [x + 4, y + 26, 44, 20], 2, ["", "float"], text="Off", texton="On", mode=1,
-                 fontsize=9.0, varname="kb%d" % k, hidden=1, **bp))
+    kb.append(ui("live.text", px, 420, [3000, 0, 44, 20], 2, ["", "float"], text="Off", texton="On", mode=1,
+                 fontsize=9.0, varname="kb%d" % k, **bp))
     pw = obj("prepend sw %d" % k, px, 450); line(kb[k], 0, pw); line(pw, 0, js)
     kl.append(comment("", px, 480, [x, y + 46, 24, 11], fontsize=7.5, varname="kl%d" % k))
     kh.append(comment("", px, 500, [x + 28, y + 46, 24, 11], fontsize=7.5, varname="kh%d" % k, textjustification=2))
@@ -172,6 +173,11 @@ for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ena
         ("range", erng), ("from", efr), ("to", eto), ("type", etyp), ("cent", ecen), ("lolab", elo), ("hilab", ehi)]):
     fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 rj = obj("r ---mm_js", 1300, 980); line(rj, 0, js)
+EDNAMES = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
+           "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status"]
+byvar = {b["box"].get("varname"): b["box"] for b in boxes}
+edm = msg("edrects " + " ".join("%s %g %g %g %g" % ((v,) + tuple(byvar[v]["presentation_rect"])) for v in EDNAMES), 500, 80)
+line(tbb, 1, edm); line(edm, 0, js)
 
 # ---------------------------------------------------------------- the buttons, right of the editor: Edit, +, Jump/Pickup
 X = X + EW + 4

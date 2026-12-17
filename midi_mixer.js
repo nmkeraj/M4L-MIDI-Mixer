@@ -35,7 +35,7 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v3.1.0";
+var VERSION = "v3.1.1";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
@@ -359,6 +359,8 @@ function del() {
 
 // ------------------------------------------------------------------ the editor
 function edit(v) { setEdit(+v); }              // the Edit button
+var edRect = {};                                // the editor parts' places, sent by the patch at load ("edrects")
+function edrects() { var a = arrayfromargs(arguments); for (var i = 0; i + 4 < a.length; i += 5) edRect[a[i]] = a.slice(i + 1, i + 5); }
 var EDITOR = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
               "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status"];
 function setEdit(v) {                           // show or hide the editor beside the knobs
@@ -366,7 +368,10 @@ function setEdit(v) {                           // show or hide the editor besid
     if (!editMode && learning) stopLearn();
     outlet(0, ["editbtn", "set", editMode ? 1 : 0]);
     if (!knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
-    for (var i = 0; i < EDITOR.length; i++) tp(editMode ? "show" : "hide", EDITOR[i]);
+    for (var i = 0; i < EDITOR.length; i++) {
+        var r = edRect[EDITOR[i]];
+        if (editMode && r) put(EDITOR[i], r[0], r[1], r[2], r[3]); else park(EDITOR[i]);
+    }
     showNames(); showEditor();
     if (editMode) status("EDIT " + tag(sel) + " " + knobs[sel].name + ": click a knob's name or value to edit another");
 }
@@ -492,30 +497,33 @@ function showInd(pr, err) {                     // HEX / DEC indicator
 function showSends() {}                         // (the Sends line was removed from the editor in 2.7.1)
 
 // show the knobs that are on, packed in order, 8 per row; the editor only in Edit mode
+// Parts not in use are parked outside the device's visible area (moved, not hidden): moving works in Live,
+// where showing a hidden object did not.
+var OFF = 3000;
+function park(v) { tp("sendbox", v, "presentation_rect", OFF, 0, 20, 20); }
+function put(v, x, y, w, h) { tp("sendbox", v, "presentation_rect", x, y, w, h); }
+
 function layout() {                             // each knob sits in its own place: 2 rows of 8
     fixCells();
     for (var k = 0; k < NK; k++) {
-        var on = knobs[k].on;
-        var t = knobs[k].type, lab = on && t !== 2;
-        tp(on ? "show" : "hide", "kn" + k); tp(on ? "show" : "hide", "kv" + k);
-        tp(on && t === 0 ? "show" : "hide", "kd" + k); tp(on && t === 1 ? "show" : "hide", "ks" + k);
-        tp(on && t === 2 ? "show" : "hide", "kb" + k);
-        tp(lab ? "show" : "hide", "kl" + k); tp(lab ? "show" : "hide", "kh" + k);
-        if (!on) continue;
+        var on = knobs[k].on, t = knobs[k].type;
+        if (!on) { park("kn" + k); park("kv" + k); park("kd" + k); park("ks" + k); park("kb" + k); park("kl" + k); park("kh" + k); continue; }
         var cell = knobs[k].cell, x = 4 + (cell % ROW) * 52, y = Math.floor(cell / ROW) * 85;
-        tp("sendbox", "kn" + k, "presentation_rect", x + 2, y + 1, 48, 14);
-        tp("sendbox", "kv" + k, "presentation_rect", x, y + 58, 50, 13);
+        put("kn" + k, x + 2, y + 1, 48, 14);
+        put("kv" + k, x, y + 58, 50, 13);
         if (t === 0) {                          // knob: low label bottom left, high label bottom right
-            tp("sendbox", "kd" + k, "presentation_rect", x + 7, y + 16, 38, 40);
-            tp("sendbox", "kl" + k, "presentation_rect", x, y + 46, 24, 11);
-            tp("sendbox", "kh" + k, "presentation_rect", x + 28, y + 46, 24, 11);
+            put("kd" + k, x + 7, y + 16, 38, 40); park("ks" + k); park("kb" + k);
+            put("kl" + k, x, y + 46, 24, 11);
+            put("kh" + k, x + 28, y + 46, 24, 11);
             tp("sendbox", "kh" + k, "textjustification", 2);
         } else if (t === 1) {                   // fader: high label top right, low label bottom right
-            tp("sendbox", "ks" + k, "presentation_rect", x + 8, y + 16, 16, 41);
-            tp("sendbox", "kh" + k, "presentation_rect", x + 26, y + 16, 26, 11);
+            put("ks" + k, x + 8, y + 16, 16, 41); park("kd" + k); park("kb" + k);
+            put("kh" + k, x + 26, y + 16, 26, 11);
             tp("sendbox", "kh" + k, "textjustification", 0);
-            tp("sendbox", "kl" + k, "presentation_rect", x + 26, y + 46, 26, 11);
-        } else tp("sendbox", "kb" + k, "presentation_rect", x + 4, y + 26, 44, 20);    // switch
+            put("kl" + k, x + 26, y + 46, 26, 11);
+        } else {                                // switch: the labels are on the button
+            put("kb" + k, x + 4, y + 26, 44, 20); park("kd" + k); park("ks" + k); park("kl" + k); park("kh" + k);
+        }
     }
 }
 

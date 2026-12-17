@@ -1,4 +1,4 @@
-# MIDI Mixer 3.1.0 (Max for Live)
+# MIDI Mixer 3.1.1 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the Atari Cubase MIDI Mixer, laid out like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -10,7 +10,7 @@ Under **Edit**, **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v3.1.0`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v3.1.1`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:
@@ -185,8 +185,8 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 
 - **Copy/paste** (Ctrl+C, Ctrl+V, Ctrl+X) in the message window. Live may take these keys before the device does. If it does, the monitor click still copies events into the message window.
 - **Enter** in the message window and the name box applies the text (`textedit` with `keymode` 1).
-- **Edit**: the editor shows and hides beside the knobs (`[thispatcher]` scripting), and its parts work (they talk to the engine through `---` send/receive).
-- **+**/**Delete** show and hide knobs with `[thispatcher]` scripting (`script show/hide/sendbox`).
+- **Edit** and **Type**: parts not in use are moved outside the device's visible area and moved back when needed (`[thispatcher]` `script sendbox`), instead of hidden and shown, which did not bring a fader back in Live 12. Check that the editor appears with Edit and that Fader and Switch appear with Type.
+- **+**/**Delete** bring knobs in and take them out the same way.
 - Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
 - Settings and presets come back after you save and reopen the set (hidden `[pattr]` blob).
