@@ -1,5 +1,5 @@
-# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.0.0
-# A MIDI mixer: up to 16 knobs; a double click on a knob's name opens the editor window (message, range, monitor).
+# build_midi_mixer.py - generates MIDI_Mixer.amxd (Max for Live MIDI effect), v3.1.0
+# A MIDI mixer: up to 16 knobs; Edit shows the editor beside them (message, range, type, labels, group, monitor).
 # All logic lives in midi_mixer.js. The knobs and the editor are shown, hidden and placed by the js
 # (through [thispatcher] scripting), so only the knobs in use are seen.      Run:  python build_midi_mixer.py
 import json, struct, os
@@ -96,126 +96,95 @@ for i, key in enumerate(keys):
     if key[0] == "s": continue                 # preset slots: connected below
     line(r1, i, {"n": kn, "v": kv, "d": kd, "f": ks, "b": kb, "l": kl, "h": kh}[key[0]][k])
 
-# ---------------------------------------------------------------- the editor: a floating window ([p Editor]), opened by
-# a double click on a knob's name (js: "edwin front"). Inside it, objects talk to the js through device-local
-# send/receive (---), because they live in a subpatcher.
-main_boxes, main_lines = boxes, lines
-boxes, lines = [], []
-X = 4
+# ---------------------------------------------------------------- the editor: inside the device, right of the knobs.
+# Edit shows and hides it (the js does it by [thispatcher] scripting, so the space is empty when not editing).
+# Its objects talk to the js through device-local send/receive (---).
 def tojs(src, outl=0):                          # editor object -> [s ---mm_js] -> js
     line(src, outl, obj("s ---mm_js", 2900, 900, nout=0))
-def fromjs(key, tgt, x=1500, y=20):              # js -> [s ---mm_<key>] (main) ... [r ---mm_<key>] -> target (editor)
+def fromjs(key, tgt, x=1500, y=20):              # js -> [s ---mm_<key>] ... [r ---mm_<key>] -> editor object
     r = obj("r ---mm_" + key, x, y); line(r, 0, tgt); return r
-ewin = obj("thispatcher", 1500, 950, nout=2)
-fromjs("edwin", ewin)
-lb = obj("loadbang", 1700, 900); wf = msg("window flags float, window flags nogrow, window exec", 1700, 930)
-line(lb, 0, wf); line(wf, 0, ewin)
-
-etag = comment("K1", 1900, 400, [X, 4, 26, 16], varname="e_tag", fontface=1)
-ename = ui("textedit", 1900, 430, [X + 26, 2, 112, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
+X, EW = 4 + ROW * KW + 4, 360                   # the editor: x and width
+f9 = dict(fontsize=9.0)
+# row 1: knob, name, Learn, Delete, HEX/DEC, Place
+etag = comment("K1", 1900, 400, [X, 4, 24, 16], varname="e_tag", fontface=1)
+ename = ui("textedit", 1900, 430, [X + 24, 2, 100, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
            varname="e_name", fontsize=10.0)
 rtn = obj("route text", 1900, 460, nout=2); pn = obj("prepend name", 1900, 490); line(ename,0,rtn); line(rtn,0,pn); tojs(pn)
-elrn = ui("live.text", 1960, 400, [X + 142, 2, 44, 18], 2, ["", "float"], text="Learn", texton="Learn", mode=1,
-          fontsize=9.0, varname="e_learn", **param("Learn", parameter_invisible=2))
+elrn = ui("live.text", 1960, 400, [X + 128, 2, 40, 18], 2, ["", "float"], text="Learn", texton="Learn", mode=1,
+          varname="e_learn", **dict(f9, **param("Learn", parameter_invisible=2)))
 rb_l = obj("route bang", 1960, 520, nout=2); ml = msg("learn", 1960, 545)
 line(elrn, 0, rb_l); line(rb_l, 1, ml); tojs(ml)                   # any click (on or off) = learn
-dlb = ui("live.text", 2050, 400, [X + 190, 2, 48, 18], 2, ["", "float"], text="Delete", texton="Delete", mode=0,
-         fontsize=9.0, varname="e_del", **param("Delete Button", parameter_invisible=2))
+dlb = ui("live.text", 2050, 400, [X + 172, 2, 44, 18], 2, ["", "float"], text="Delete", texton="Delete", mode=0,
+         varname="e_del", **dict(f9, **param("Delete Button", parameter_invisible=2)))
 rbd = obj("route bang", 2050, 430, nout=2); mdl = msg("del", 2050, 455); line(dlb,0,rbd); line(rbd,0,mdl); tojs(mdl)
-eind = comment("HEX or DEC", 2200, 400, [X + 244, 4, 98, 16], varname="e_ind", fontface=1, fontsize=10.0,
+eind = comment("HEX or DEC", 2200, 400, [X + 220, 4, 80, 16], varname="e_ind", fontface=1, fontsize=9.5,
                textcolor=[1.0, 0.68, 0.34, 1.0])
-
-eent = ui("textedit", 1900, 560, [X, 24, 292, 36], 4, ["", "int", "", ""], outputmode=1, keymode=1, wordwrap=1,
-          varname="e_entry", fontsize=11.0)
+eplc = ui("umenu", 2450, 400, [X + 302, 2, 58, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", **f9)
+ppl = obj("prepend place", 2450, 430); line(eplc,0,ppl); tojs(ppl)
+# row 2: the message, Ck, Snap
+eent = ui("textedit", 1900, 560, [X, 22, 314, 32], 4, ["", "int", "", ""], outputmode=1, keymode=1, wordwrap=1,
+          varname="e_entry", fontsize=10.5)
 rte = obj("route text", 1900, 590, nout=2); pe = obj("prepend entry", 1900, 620); line(eent,0,rte); line(rte,0,pe); tojs(pe)
-eck = ui("live.text", 2100, 560, [X + 296, 24, 46, 18], 2, ["", "float"], text="Ck off", texton="Ck on", mode=1,
-         fontsize=9.0, varname="e_ck", **param("Checksum", parameter_invisible=2))
+eck = ui("live.text", 2100, 560, [X + 318, 22, 42, 15], 2, ["", "float"], text="Ck off", texton="Ck on", mode=1,
+         varname="e_ck", **dict(f9, **param("Checksum", parameter_invisible=2)))
 pck = obj("prepend ck", 2100, 590); line(eck,0,pck); tojs(pck)
-esn = ui("live.text", 2100, 650, [X + 296, 43, 46, 17], 2, ["", "float"], text="Snap", texton="Snap", mode=0,
-         fontsize=9.0, varname="e_snap", **param("Editor Snap Button", parameter_invisible=2))
+esn = ui("live.text", 2100, 650, [X + 318, 39, 42, 15], 2, ["", "float"], text="Snap", texton="Snap", mode=0,
+         varname="e_snap", **dict(f9, **param("Editor Snap Button", parameter_invisible=2)))
 rbs = obj("route bang", 2100, 680, nout=2); msn = msg("snap", 2100, 705); line(esn,0,rbs); line(rbs,0,msn); tojs(msn)
-
-# Group (knobs that move together, each in its own range) and the knob's place on the device (2 rows of 8)
-comment("Group", 2300, 640, [X, 66, 36, 16], fontsize=9.0)
-egrp = ui("umenu", 2300, 660, [X + 36, 64, 50, 18], 3, ["int", "", ""], items=["-", ",", "A", ",", "B", ",", "C", ",", "D"],
-          varname="e_grp", fontsize=9.0)
-pgr = obj("prepend group", 2300, 690); line(egrp,0,pgr); tojs(pgr)
-egrv = ui("live.text", 2380, 640, [X + 90, 64, 54, 18], 2, ["", "float"], text="Reverse", texton="Reverse", mode=1,
-          fontsize=9.0, parameter_enable=0)
-pgv = obj("prepend grev", 2380, 690); line(egrv,0,pgv); tojs(pgv)
-comment("Place", 2450, 640, [X + 172, 66, 34, 16], fontsize=9.0)
-eplc = ui("umenu", 2450, 660, [X + 206, 64, 70, 18], 3, ["int", "", ""], items=['R1 C1', ',', 'R1 C2', ',', 'R1 C3', ',', 'R1 C4', ',', 'R1 C5', ',', 'R1 C6', ',', 'R1 C7', ',', 'R1 C8', ',', 'R2 C1', ',', 'R2 C2', ',', 'R2 C3', ',', 'R2 C4', ',', 'R2 C5', ',', 'R2 C6', ',', 'R2 C7', ',', 'R2 C8'], varname="e_place", fontsize=9.0)
-ppl = obj("prepend place", 2450, 690); line(eplc,0,ppl); tojs(ppl)
-
-
-# the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
-mon = ui("chooser", 2100, 700, [X, 86, 342, 112], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0,
-         bgcolor=[0.12, 0.12, 0.12, 1.0], stripecolor=[0.16, 0.16, 0.16, 1.0], textcolor=[0.86, 0.86, 0.86, 1.0])
-pmon = obj("prepend mon", 2100, 760); line(mon,0,pmon); tojs(pmon)
-st = comment("MIDI Mixer", 2300, 700, [X, 202, 342, 14], fontsize=9.0, fontface=1, varname="b_status")
-
-ED_W, ED_H = X + 342 + 4, 220
-for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
-        ("ind", eind), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp), ("grev", egrv)]):
-    fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
-editor = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
-          "classnamespace": "box", "rect": [200.0, 200.0, float(ED_W), float(ED_H)], "openinpresentation": 1,
-          "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
-          "boxes": boxes, "lines": lines}
-boxes, lines = main_boxes, main_lines
-obj("p Editor", 1500, 980, nout=0, nin=0, patcher=editor)
-
-# ---------------------------------------------------------------- the Range window ([p Range]): a double click on the
-# value under a knob opens it (js: "rgwin front")
-boxes, lines = [], []
-rwin = obj("thispatcher", 1500, 950, nout=2)
-fromjs("rgwin", rwin)
-lb2 = obj("loadbang", 1700, 900); wf2 = msg("window flags float, window flags nogrow, window exec", 1700, 930)
-line(lb2, 0, wf2); line(wf2, 0, rwin)
-rtag = comment("K1", 1900, 400, [4, 4, 26, 16], fontface=1)
-rnam = comment("Knob 1", 1950, 400, [30, 4, 146, 16], fontsize=10.0)
-comment("Range", 2300, 560, [4, 26, 36, 16], fontsize=9.0)
-erng = ui("umenu", 2300, 590, [40, 24, 136, 18], 3, ["int", "", ""], items=["0", "..", "127"], fontsize=9.0)
+# row 3: Range, From, To, Type
+comment("Range", 2300, 560, [X, 60, 32, 15], varname="e_l1", **f9)
+erng = ui("umenu", 2300, 590, [X + 32, 58, 108, 17], 3, ["int", "", ""], items=["0", "..", "127"], varname="e_range", **f9)
 prg = obj("prepend range", 2300, 620); line(erng,0,prg); tojs(prg)
-comment("From", 2450, 560, [4, 48, 30, 16], fontsize=9.0)
-efr = ui("number", 2450, 590, [34, 46, 56, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, fontsize=9.0)
+comment("From", 2450, 560, [X + 144, 60, 26, 15], varname="e_l2", **f9)
+efr = ui("number", 2450, 590, [X + 170, 58, 44, 17], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_from", **f9)
 pfr = obj("prepend from", 2450, 620); line(efr,0,pfr); tojs(pfr)
-comment("To", 2600, 560, [96, 48, 18, 16], fontsize=9.0)
-eto = ui("number", 2600, 590, [116, 46, 60, 18], 2, ["", "bang"], minimum=-16384, maximum=16383, fontsize=9.0)
+comment("To", 2600, 560, [X + 218, 60, 16, 15], varname="e_l3", **f9)
+eto = ui("number", 2600, 590, [X + 234, 58, 44, 17], 2, ["", "bang"], minimum=-16384, maximum=16383, varname="e_to", **f9)
 pto = obj("prepend to", 2600, 620); line(eto,0,pto); tojs(pto)
-comment("Type", 2300, 700, [4, 70, 30, 16], fontsize=9.0)
-etyp = ui("umenu", 2300, 730, [34, 68, 70, 18], 3, ["int", "", ""], items=["Knob", ",", "Fader", ",", "Switch"], fontsize=9.0)
-pty = obj("prepend type", 2300, 760); line(etyp,0,pty); tojs(pty)
-ecen = ui("live.text", 2450, 700, [108, 68, 68, 18], 2, ["", "float"], text="Centered", texton="Centered", mode=1,
-          fontsize=9.0, parameter_enable=0)
-pce = obj("prepend cent", 2450, 760); line(ecen,0,pce); tojs(pce)
-comment("Low", 2600, 700, [4, 92, 26, 16], fontsize=9.0)
-elo = ui("textedit", 2600, 730, [30, 90, 56, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1, fontsize=9.0)
-rlo = obj("route text", 2600, 760, nout=2); plo = obj("prepend lolab", 2600, 790); line(elo,0,rlo); line(rlo,0,plo); tojs(plo)
-comment("High", 2750, 700, [90, 92, 28, 16], fontsize=9.0)
-ehi = ui("textedit", 2750, 730, [118, 90, 58, 18], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1, fontsize=9.0)
-rhi = obj("route text", 2750, 760, nout=2); phi = obj("prepend hilab", 2750, 790); line(ehi,0,rhi); line(rhi,0,phi); tojs(phi)
-for i2, (key, tgt) in enumerate([("tag", rtag), ("nametext", rnam), ("range", erng), ("from", efr), ("to", eto),
-                                  ("type", etyp), ("cent", ecen), ("lolab", elo), ("hilab", ehi)]):
-    fromjs(key, tgt, 1500 + i2 * 150, 20)
-rangewin = {"fileversion": 1, "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
-          "classnamespace": "box", "rect": [240.0, 240.0, 180.0, 112.0], "openinpresentation": 1,
-          "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
-          "boxes": boxes, "lines": lines}
-boxes, lines = main_boxes, main_lines
-obj("p Range", 1700, 980, nout=0, nin=0, patcher=rangewin)
+etyp = ui("umenu", 2750, 560, [X + 282, 58, 78, 17], 3, ["int", "", ""], items=["Knob", ",", "Fader", ",", "Switch"],
+          varname="e_type", **f9)
+pty = obj("prepend type", 2750, 590); line(etyp,0,pty); tojs(pty)
+# row 4: Low and High labels, Centered, Group, Reverse
+comment("Low", 2300, 660, [X, 80, 24, 15], varname="e_l4", **f9)
+elo = ui("textedit", 2300, 690, [X + 24, 78, 52, 17], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
+         varname="e_lo", **f9)
+rlo = obj("route text", 2300, 720, nout=2); plo = obj("prepend lolab", 2300, 750); line(elo,0,rlo); line(rlo,0,plo); tojs(plo)
+comment("High", 2450, 660, [X + 80, 80, 26, 15], varname="e_l5", **f9)
+ehi = ui("textedit", 2450, 690, [X + 106, 78, 52, 17], 4, ["", "int", "", ""], outputmode=1, keymode=1, lines=1,
+         varname="e_hi", **f9)
+rhi = obj("route text", 2450, 720, nout=2); phi = obj("prepend hilab", 2450, 750); line(ehi,0,rhi); line(rhi,0,phi); tojs(phi)
+ecen = ui("live.text", 2600, 660, [X + 162, 78, 54, 17], 2, ["", "float"], text="Centered", texton="Centered", mode=1,
+          varname="e_cent", parameter_enable=0, fontsize=8.5)
+pce = obj("prepend cent", 2600, 720); line(ecen,0,pce); tojs(pce)
+egrp = ui("umenu", 2750, 660, [X + 220, 78, 62, 17], 3, ["int", "", ""],
+          items=["No group", ",", "Group A", ",", "Group B", ",", "Group C", ",", "Group D"], varname="e_grp", **f9)
+pgr = obj("prepend group", 2750, 720); line(egrp,0,pgr); tojs(pgr)
+egrv = ui("live.text", 2900, 660, [X + 286, 78, 74, 17], 2, ["", "float"], text="Reverse", texton="Reverse", mode=1,
+          varname="e_grev", parameter_enable=0, fontsize=8.5)
+pgv = obj("prepend grev", 2900, 720); line(egrv,0,pgv); tojs(pgv)
+# the monitor: incoming events, newest on top, in the same form as the message window; a click copies a line
+mon = ui("chooser", 2100, 780, [X, 98, EW, 54], 6, ["", "", "", "", "", ""], varname="mon", fontsize=9.0,
+         bgcolor=[0.12, 0.12, 0.12, 1.0], stripecolor=[0.16, 0.16, 0.16, 1.0], textcolor=[0.86, 0.86, 0.86, 1.0])
+pmon = obj("prepend mon", 2100, 810); line(mon,0,pmon); tojs(pmon)
+st = comment("MIDI Mixer", 2300, 780, [X, 154, EW, 14], fontsize=9.0, fontface=1, varname="e_status")
+for i2, (key, tgt) in enumerate([("status", st), ("tag", etag), ("nametext", ename), ("entry", eent), ("ck", eck),
+        ("ind", eind), ("mon", mon), ("learnbtn", elrn), ("place", eplc), ("grp", egrp), ("grev", egrv),
+        ("range", erng), ("from", efr), ("to", eto), ("type", etyp), ("cent", ecen), ("lolab", elo), ("hilab", ehi)]):
+    fromjs(key, tgt, 1500 + (i2 % 6) * 150, 20 + (i2 // 6) * 40)
 rj = obj("r ---mm_js", 1300, 980); line(rj, 0, js)
 
-# ---------------------------------------------------------------- the device panel: + and Jump/Pickup, then Snap,
-# On Play, Store and the preset slots, right of the knobs
-X = 4 + ROW * KW + 4
-button("+", [X, 2, 44, 15], 1800, 400, "add", var="b_add")
-pku = ui("live.text", 2300, 740, [X, 19, 44, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
+# ---------------------------------------------------------------- the buttons, right of the editor: Edit, +, Jump/Pickup
+X = X + EW + 4
+edb = ui("live.text", 1700, 400, [X, 2, 44, 15], 2, ["", "float"], text="Edit", texton="Edit", mode=1, fontsize=9.0,
+         varname="b_edit", **param("Edit Mode", parameter_invisible=2))
+ped = obj("prepend edit", 1700, 430); line(edb,0,ped); line(ped,0,js)
+button("+", [X, 19, 44, 15], 1800, 400, "add", var="b_add")
+pku = ui("live.text", 2300, 740, [X, 36, 44, 15], 2, ["", "float"], text="Jump", texton="Pickup", mode=1,
          fontsize=8.5, varname="b_pickup", **param("Knob Pickup"))
 ppk = obj("prepend pickup", 2300, 770); line(pku, 0, ppk); line(ppk, 0, js)
 # readout: the js writes its version here when it runs ("no script" = midi_mixer.js not found), and the last MIDI In
-inf = comment("no script", 2400, 740, [X, 38, 46, 13], fontsize=8.0, varname="b_info", textcolor=[1.0, 0.68, 0.34, 1.0])
-inm = comment("In: -", 2400, 770, [X, 51, 46, 13], fontsize=8.0, varname="b_midiin")
+inf = comment("no script", 2400, 740, [X, 55, 46, 13], fontsize=8.0, varname="b_info", textcolor=[1.0, 0.68, 0.34, 1.0])
+inm = comment("In: -", 2400, 770, [X, 68, 46, 13], fontsize=8.0, varname="b_midiin")
 
 # ---------------------------------------------------------------- Snap, Store and 8 preset slots (a column on the right)
 PX = X + 48
@@ -241,10 +210,10 @@ for k in range(NP):
     line(r1, keys.index("s%d" % k), sb)                           # "text ...", "texton ...", "set 0/1"
 
 # js outlet 0: UI. Editor keys go to the editor window through send/receive.
-r0keys = "status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin type lolab hilab cent grev".split()
+r0keys = "status tag nametext entry ck ind range from to mon store editbtn tp storebtn gettime learnbtn place grp info midiin type lolab hilab cent grev".split()
 r0 = obj("route " + " ".join(r0keys), 1700, 820, nout=len(r0keys) + 1)
 line(js, 0, r0)
-local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst, "info": inf, "midiin": inm}
+local = {"store": pt, "tp": thp, "storebtn": stb, "gettime": gst, "info": inf, "midiin": inm, "editbtn": edb}
 for i, key in enumerate(r0keys):
     if key in local: line(r0, i, local[key])
     else: line(r0, i, obj("s ---mm_" + key, 1700 + i * 60, 860, nout=0))

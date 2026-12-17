@@ -2,7 +2,7 @@
 // A MIDI mixer for hardware synths: up to 16 knobs, each sends its own message (SysEx, CC, pitch bend ...)
 // when it moves, by hand or by Live automation.
 //
-// Double-click a knob's name to open its editor (a floating window). The entry window takes the message:
+// Edit shows the editor beside the knobs (or double-click a knob's name or value). The entry window takes the message:
 //   SysEx, in hex (starts with F0):  F0 41 10 16 12 04 00 00 25 xx F7      xx = the value
 //        xh xl  14-bit value (high 7 bits, low 7 bits)     nh nl  value as two nibbles
 //        Ck switch on: the message shows Ck before F7 and the Roland checksum is worked out there
@@ -26,7 +26,7 @@
 //      edit, add, del, name <text>, entry <text>, ck 0/1, range <menu index>, from <n>, to <n>,
 //      mon <index> (monitor line clicked), snap, storemode 0/1, slot <0-7> <value>,
 //      learn, autosnap 0/1, playing 0/1 (live.observer is_playing), songtime <beats> (live.object), restore <state>
-// Out: 0 -> [route status tag nametext entry ck ind range from to mon store edwin tp storebtn gettime learnbtn place grp info midiin rgwin type lolab hilab cent grev]
+// Out: 0 -> [route status tag nametext entry ck ind range from to mon store editbtn tp storebtn gettime learnbtn place grp info midiin type lolab hilab cent grev]
 //      1 -> [route n0..n15 v0..v15 d0..d15 s0..s7 f0..f15 b0..b15 l0..l15 h0..h15] (knob name button, value label, dial, preset slot)
 //      2 -> [midiout]
 //      3 -> [route 0..15] (move a knob)
@@ -35,11 +35,11 @@ autowatch = 0;
 inlets = 1;
 outlets = 4;
 
-var VERSION = "v3.0.0";
+var VERSION = "v3.1.0";
 var NK = 16, ROW = 8;
 var knobs = [];                                  // {on, name, tpl, ck, min, max}
 var xs = [], lastSent = [], parsed = [];
-var sel = 0, editMode = true, lastPick = -1, lastPickT = 0, DBL = 500, ready = false, lastStore = "", quiet = false;
+var sel = 0, editMode = false, lastPick = -1, lastPickT = 0, DBL = 500, ready = false, lastStore = "", quiet = false;
 var RATE = 20;
 
 var RANGES = [                                   // the Range menu
@@ -306,28 +306,24 @@ function send(k) {
     lastSent[k] = v;
 }
 
-function pick(k) {                              // a knob's name was clicked: a double click opens its editor
+function pick(k) {                              // a knob's name was clicked: in Edit, select it; a double click opens Edit
     k = k | 0;
     var t = now(), dbl = k === lastPick && t - lastPickT < DBL;
     lastPick = dbl ? -1 : k; lastPickT = t;
+    if (editMode) { select(k); return; }
     showNames();                                // the name button doesn't stay lit
-    if (!dbl) return;
-    select(k);
-    openEditor();
+    if (dbl) { setEdit(1); select(k); }
 }
-
 var lastV = -1, lastVT = 0;
-function vclick(k) {                            // the value under a knob was clicked: a double click opens the Range window
+function vclick(k) {                            // the value under a knob was clicked: the same as its name
     k = k | 0;
     outlet(1, ["v" + k, "set", 0]);             // the label doesn't stay lit
     var t = now(), dbl = k === lastV && t - lastVT < DBL;
     lastV = dbl ? -1 : k; lastVT = t;
-    if (!dbl || !knobs[k].on) return;
-    select(k);
-    outlet(0, ["rgwin", "front"]);
+    if (!knobs[k].on) return;
+    if (editMode) { select(k); return; }
+    if (dbl) { setEdit(1); select(k); }
 }
-
-function openEditor() { outlet(0, ["edwin", "front"]); }      // the floating editor window (like EQ Eight's)
 
 function select(k) {
     if (learning && (k | 0) !== sel) stopLearn();
@@ -342,8 +338,9 @@ function add() {
         knobs[k] = defKnob(k, true); parsed[k] = null; lastSent[k] = null; picked[k] = false; lastIn[k] = null;
         xs[k] = 0; quiet = true; outlet(3, [k, 0]); quiet = false;
         showKnob(k); layout();
+        if (!editMode) setEdit(1);
         select(k);
-        status(tag(k) + " added - double-click its name to edit it");
+        status(tag(k) + " added - type its message and press Enter");
         return;
     }
     status("All 16 knobs are in use");
@@ -361,7 +358,18 @@ function del() {
 }
 
 // ------------------------------------------------------------------ the editor
-function edit() { select(sel); openEditor(); }  // opens the editor on the last knob edited
+function edit(v) { setEdit(+v); }              // the Edit button
+var EDITOR = ["e_tag", "e_name", "e_learn", "e_del", "e_ind", "e_place", "e_entry", "e_ck", "e_snap", "e_l1", "e_range",
+              "e_l2", "e_from", "e_l3", "e_to", "e_type", "e_l4", "e_lo", "e_l5", "e_hi", "e_cent", "e_grp", "e_grev", "mon", "e_status"];
+function setEdit(v) {                           // show or hide the editor beside the knobs
+    editMode = !!v;
+    if (!editMode && learning) stopLearn();
+    outlet(0, ["editbtn", "set", editMode ? 1 : 0]);
+    if (!knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
+    for (var i = 0; i < EDITOR.length; i++) tp(editMode ? "show" : "hide", EDITOR[i]);
+    showNames(); showEditor();
+    if (editMode) status("EDIT " + tag(sel) + " " + knobs[sel].name + ": click a knob's name or value to edit another");
+}
 function countOn() { var n = 0; for (var k = 0; k < NK; k++) if (knobs[k].on) n++; return n; }
 
 function name() {
@@ -455,7 +463,7 @@ function showKnob(k) {
 }
 
 function showNames() {
-    for (var k = 0; k < NK; k++) outlet(1, ["n" + k, "set", 0]);
+    for (var k = 0; k < NK; k++) outlet(1, ["n" + k, "set", editMode && k === sel ? 1 : 0]);   // the knob being edited is lit
 }
 
 function showEditor() {
@@ -989,9 +997,9 @@ function showAll() {
     var any = false;
     for (k = 0; k < NK; k++) if (knobs[k].tpl) any = true;
     if (sel < 0 || !knobs[sel].on) for (sel = 0; sel < NK && !knobs[sel].on; sel++);
-    layout(); showNames(); showEditor();
-    status(any ? "MIDI Mixer " + VERSION + " - " + countOn() + " knobs. Double-click a knob's name to edit it"
-               : "Double-click a knob's name to open the editor and type its message");
+    layout();
+    setEdit(!any);                              // nothing set up yet: start in Edit
+    status(any ? "MIDI Mixer " + VERSION + " - " + countOn() + " knobs" : "Type the selected knob's message and press Enter");
 }
 
 function init() {

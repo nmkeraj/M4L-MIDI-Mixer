@@ -1,4 +1,4 @@
-# MIDI Mixer 3.0.0 (Max for Live)
+# MIDI Mixer 3.1.0 (Max for Live)
 
 A MIDI mixer for hardware synths, in the spirit of the Atari Cubase MIDI Mixer, laid out like a Live Rack's macro knobs. Each knob sends its own message (SysEx, CC, pitch bend, program change, aftertouch, NRPN/RPN) when it moves, by hand or by Live automation. Notes are not used.
 
@@ -6,11 +6,11 @@ Files: `MIDI_Mixer.amxd`, `midi_mixer.js` (keep them in the same folder), `build
 
 ## If nothing happens
 
-Under **+** and **Jump/Pickup** on the device are two small lines:
+Under **Edit**, **+** and **Jump/Pickup** on the device are two small lines:
 
 | Line | Shows | If not |
 |---|---|---|
-| top (orange) | `v3.0.0`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
+| top (orange) | `v3.1.0`: the script is running | `no script`: Live can't find `midi_mixer.js`. Put it in the **same folder** as `MIDI_Mixer.amxd` and load the device again (delete it from the track, then drag it in again) |
 | bottom | `In: CC7 100`, `In: Note`, `In: SysEx` …: the last MIDI message that reached the device | `In: -`: no MIDI reaches the device. See below |
 
 For MIDI to reach a MIDI effect in Live:
@@ -20,14 +20,14 @@ For MIDI to reach a MIDI effect in Live:
 3. The track is **armed**, or **Monitor** is set to **In**. With Monitor on Auto and the track not armed, Live sends the device nothing.
 4. In Live's **Settings → Link, Tempo & MIDI**, the port's **Input** has **Track** turned on.
 
-Double-click a knob's **name** (the button above the dial) for the message editor, and the **value** under the dial for its Range. The dial itself can't take double-clicks, and its right-click is Live's own menu (automation, MIDI map).
+To edit a knob, press **Edit** (or double-click the knob's name or value). The dial's right-click is Live's own menu (automation, MIDI map).
 
 ## Knobs
 
-- 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in the editor) removes the knob being edited. The device has 2 rows of 8 places; put each knob where you want it with **Place** in the editor.
+- 8 knobs to start with, up to 16. **+** adds a knob. **Delete** (in Edit) removes the knob being edited. The device has 2 rows of 8 places; put each knob where you want it with **Place** in Edit.
 - The knobs are Live parameters **Knob 1–16**: automate them, map them, use them in clip envelopes. A deleted knob keeps its number; **+** brings the lowest free one back, empty. The knob's name is also shown in Live's automation chooser.
 - The value under each knob is the value sent, in decimal.
-- The device is narrow: the knobs, then **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots. **Double-click a knob's name** to open its editor in a floating window, as EQ Eight opens its large window. Close the window when you're done.
+- The device: the knobs, then the editor (shown while **Edit** is on), then **Edit**, **+** and **Jump/Pickup**, then Snap, On Play, Store and the preset slots.
 
 ## Snap, On Play and presets
 
@@ -44,9 +44,9 @@ The column on the right:
 - Moving the knobs when the set loads sends nothing: press **Snap**, or turn on **On Play**.
 - Presets are saved with the Live set.
 
-## The editor window
+## Edit
 
-Double-click a knob's name to open the editor for that knob. With the window open, double-click another knob's name to switch to it. The window shows:
+Press **Edit**: the editor appears beside the knobs, for the knob whose name is lit. Click another knob's name or value to edit that one. Press **Edit** again to hide it. A double click on a knob's name or value also opens Edit on that knob, and **+** opens it on the new knob. The editor shows:
 
 | Part | What it does |
 |---|---|
@@ -56,7 +56,11 @@ Double-click a knob's name to open the editor for that knob. With the window ope
 | Message window | The message. Type or paste it, then press **Enter** |
 | Ck | Roland checksum on/off (SysEx only). On: `Ck` appears before F7 in the message and the checksum is worked out there. Off: `Ck` is taken out |
 | Snap | The same as the device's Snap: sends every knob's message, paced, so the synth matches the knobs. Handy while editing |
-| Group | **-** (none) or **A–D**. See *Groups* |
+| Range, From, To | The values the knob runs through: a suggestion from the menu (see *Range*), or any From and To, also reversed |
+| Type | **Knob**, **Fader** (vertical) or **Switch** (two states: off sends From, on sends To). The Live parameter stays **Knob k** whatever the type, so automation and MIDI mappings are kept |
+| Low, High | Short texts at the ends: beside a fader (High at the top, Low at the bottom), under a knob (Low left, High right), or on a switch (Low when off, High when on, e.g. SAWT / NOIS). Press Enter after typing. Empty: a switch shows Off / On |
+| Centered | Shows the value around 0 (0..127 is shown as −64..+63) but sends the same values as before. Unlike the −64..+63 range, which changes what is sent |
+| Group, Reverse | **No group** or **Group A–D**, and Reverse. See *Groups* |
 | Place | Where the knob sits on the device: **R1 C1** … **R2 C8** (row, column). Gaps are fine. A knob already in that place swaps with it |
 | Monitor | What arrives at MIDI In, newest on top (notes are not shown). Click a line to copy it into the message window |
 | Status line | What just happened (errors, Learn, presets, Jump/Pickup) |
@@ -72,7 +76,7 @@ Knobs in the same group (A, B, C or D) move together: move one and the others go
 | 100 % → 127 | +99 | +8191 | 0 |
 
 - The value under a grouped knob starts with its group letter (`A  64`).
-- **Reverse** (next to Group in the editor): this knob moves the opposite way to the rest of its group (the others at 20 %, it goes to 80 %), like Cubase's Master Reverse.
+- **Reverse** (next to Group in Edit): this knob moves the opposite way to the rest of its group (the others at 20 %, it goes to 80 %), like Cubase's Master Reverse.
 - Any knob of the group can lead, by hand or by automation. Automate only one knob of a group, or they fight. With automation arm on, Live may also record the knobs that follow.
 - Messages from the synth (Follow), preset recalls and Snap move only their own knob.
 
@@ -107,7 +111,7 @@ Mistakes are named in the status line, e.g. "'qq' is not a hex byte", "SysEx mus
 
 ### Learn
 
-1. Open the knob's editor (double-click its name) and press **Learn** (it lights).
+1. In Edit, pick the knob and press **Learn** (it lights).
 2. Move the knob on the synth slowly through its whole range.
 3. Press **Learn** again, or stop for 2 seconds.
 
@@ -127,30 +131,17 @@ The knob gets the message, its range (what the synth sent, lowest to highest) an
 - Nothing is sent to the synth while learning. Follow is off until Learn ends.
 - If several bytes change, the one that changes most becomes `xx` and the status line says to check the message.
 - "Nothing arrived": check MIDI From and arm the track (or set Monitor to In). "Only one value": move the synth's knob further.
-- Switching the editor to another knob cancels Learn.
+- Leaving Edit or picking another knob cancels Learn.
 
 ### Copy from the monitor
 
-Click a monitor line in the editor window to copy it into the selected knob's message:
+Click a monitor line in Edit to copy it into the selected knob's message:
 
 - CC, pitch bend, program, aftertouch: the value becomes `x` (e.g. `CC 1 74 87` → `CC 1 74 x`).
 - Roland SysEx with a correct checksum: the checksum byte becomes `Ck` (Ck switch on), and the last data byte becomes `xx`. Check that this is the value byte.
 - Other SysEx: copied as it is. Replace the value byte with `xx`.
 
 You can also copy and paste text with the system keys (Ctrl+C / Ctrl+V) in the message window. See *Not yet tested in Live*.
-
-### The Range window
-
-Double-click the **value under a knob** to open a small window for that knob. It floats, so you can leave it open and double-click other values to switch knobs.
-
-| Part | What it does |
-|---|---|
-| Range, From, To | The values the knob runs through: a suggestion from the menu (below), or any From and To, also reversed |
-| Type | **Knob**, **Fader** (vertical) or **Switch** (two states: off sends From, on sends To). The Live parameter stays **Knob k** whatever the type, so automation and MIDI mappings are kept |
-| Centered | Shows the value around 0 (0..127 is shown as −64..+63) but sends the same values as before. Unlike the −64..+63 range, which changes what is sent |
-| Low, High | Short texts at the ends: beside a fader (High at the top, Low at the bottom), under a knob (Low left, High right), or on a switch (Low when off, High when on, e.g. SAWT / NOIS). Press Enter after typing. Empty: a switch shows Off / On |
-
-These are the Cubase MIDI Mixer's object type, the text fields beside Min/Max, and Show Centered.
 
 ### Range (suggestions)
 
@@ -194,7 +185,7 @@ The js engine was tested outside Max. The patch is generated and hasn't been ope
 
 - **Copy/paste** (Ctrl+C, Ctrl+V, Ctrl+X) in the message window. Live may take these keys before the device does. If it does, the monitor click still copies events into the message window.
 - **Enter** in the message window and the name box applies the text (`textedit` with `keymode` 1).
-- **The editor window**: a double click on a knob's name opens it (two clicks within 0.4 s; a `[p Editor]` subpatcher brought up with `front`). It should float above Live. Check that typing in it reaches the message window (Live may pass keys to a floating window more reliably than to the device itself), and that its buttons and the monitor work (they talk to the engine through `---` send/receive).
+- **Edit**: the editor shows and hides beside the knobs (`[thispatcher]` scripting), and its parts work (they talk to the engine through `---` send/receive).
 - **+**/**Delete** show and hide knobs with `[thispatcher]` scripting (`script show/hide/sendbox`).
 - Each knob's name appears in Live's automation chooser (`_parameter_shortname`).
 - The monitor (`chooser`) lists incoming events, and a click on a line copies it.
